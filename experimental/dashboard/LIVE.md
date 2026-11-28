@@ -367,3 +367,15 @@ Synthetic malformed input previously contributed to HTTP/session observations.
 Backlog: reproduced and fixed literal-target normalization gap on PR29 base.
 Review source/CI stack PR14–29 plus this candidate; no rollout authorized.
 This does not identify attackers or change bot classification heuristics.
+
+### Source-wide history disclosure (28 November nightly)
+
+The full --once/--export report now explicitly labels history-date evidence and
+future-record exclusions as source-wide across all claimed Hosts, including
+selftest records. These fields describe available source-file observations even
+when a Host filter has no events; they are not selected-site traffic evidence.
+No dates, counts, selftest exclusions, or UNKNOWN/idle-or-gaps semantics change.
+
+Backlog: scope disclosure verified with other-Host and selftest-only dates and
+a missing selected Host. Review stack PR14–30 plus this candidate. Production
+coverage and release gates remain pending; no rollout authorized.

@@ -83,6 +83,24 @@ class RangeReaderTests(unittest.TestCase):
         self.assertIn('2/7 dates', history_note(reader))
         self.assertIn('idle OR gaps', history_note(reader))
 
+    def test_filtered_report_discloses_source_wide_history_scope(self):
+        self.path.write_bytes(encoded([
+            row(stamp='2026-10-28T12:00:00+00:00', host='other.invalid'),
+            row(stamp='2026-10-29T12:00:00+00:00', test=True),
+            row(stamp=NOW.isoformat(), host='other.invalid')]))
+        reader = self.reader('last7'); reader.refresh(NOW)
+        # No events for selected Host, but source-file evidence exists on two dates.
+        self.assertEqual(reader.summary('absent.invalid')['counts'], {})
+        for site in ('all', 'absent.invalid', 'other.invalid'):
+            with self.subTest(site=site):
+                text = dump_text(reader, site)
+                self.assertIn('event evidence 2/7 dates', text)
+                self.assertIn('source-wide: all claimed Hosts, including selftests', text)
+                self.assertIn('Future record scope: source-wide, all claimed Hosts', text)
+                self.assertIn('Future records excluded as of generation: 1', text)
+                self.assertIn('History UNKNOWN', text)
+                self.assertIn('idle OR gaps', text)
+
     def test_switch_window_once_then_incremental_and_future_end(self):
         self.path.write_bytes(encoded([
             row(stamp='2026-10-29T12:00:00+00:00'), row(),
