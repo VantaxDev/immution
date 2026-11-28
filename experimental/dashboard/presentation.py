@@ -90,7 +90,8 @@ def top_hosts(summary, limit, site='all'):
 def history_note(reader):
     days = (reader.window.end.date() - reader.window.start.date()).days
     seen = len(reader.summary()['dates'])
-    return 'History UNKNOWN: event evidence %s/%s dates (idle OR gaps on others)' % (seen, days)
+    return ('History UNKNOWN: event evidence %s/%s dates (idle OR gaps on others); '
+            'source-wide: all claimed Hosts, including selftests') % (seen, days)
 
 
 def dump_text(reader, site='all', status='unknown', top_n=5, baseline=None, block_bytes=None):
@@ -127,6 +128,7 @@ def dump_text(reader, site='all', status='unknown', top_n=5, baseline=None, bloc
              'SELFTEST markers excluded: blocked=%d would_block=%d (spoofable)' %
              (s['tests']['blocked'], s['tests']['would_block']),
              'Future records excluded as of generation: %d' % s['future'],
+             'Future record scope: source-wide, all claimed Hosts (including selftests).',
              'Coverage: UNKNOWN; available events.csv rotations only, not all HTTP traffic.',
              history_note(reader),
              'Retention, logging continuity and gate/follower freshness cannot be proven.',
