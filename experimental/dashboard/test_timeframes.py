@@ -228,12 +228,16 @@ class RangeReaderTests(unittest.TestCase):
                             self.assertTrue(rows[-1][0].startswith('q'))
         text = '\n'.join(t for t, _ in live.panel_rows(reader, 'all', 'unknown', 79, height=24, top_n=1))
         for part in ('MB RISPARMIATI: N/D', 'TOTAL BLOCKED 5', 'TOTAL MONITOR 13',
-                     'Other 3 hosts: B 3 M 12', 'History UNKNOWN',
+                     'Other 3 hosts: B 3 M 12', 'COPERTURA UNKNOWN', 'Stato: unknown',
+                     'Range [', 'Roma', 'q quit',
                      'Selftest esclusi B=1 M=0', '2026-10-30', '2026-10-31'):
             self.assertIn(part, text)
         small = live.panel_rows(reader, 'all', 'unknown', 24, height=8)
         self.assertLessEqual(len(small), 8)
-        self.assertIn('MB RISPARMIATI: N/D', '\n'.join(t for t, _ in small))
+        small_text = '\n'.join(t for t, _ in small)
+        self.assertIn('MB RISPARMIATI: N/D', small_text)
+        self.assertIn('UNKNOWN', small_text)
+        self.assertIn('q quit', small_text)
 
     def test_screen_scroll_keys_do_not_move_overview(self):
         reader = self.make_hosts()
