@@ -47,7 +47,9 @@ def render(reader, site, status, width, height, help_visible, baseline,
             add(text, 'metric' if text == savings else 'normal')
         return rows[:height-1] + [(fit('q quit ? help', width), 'section')]
     edge((marker + ' / COCKPIT') if width < 70 else ('IMMUTION COCKPIT / ' + marker))
-    if width < 70 or height < 24:
+    # The fixed site table needs 79 usable columns, including its frame.
+    # Below that, use the compact deck rather than clipping HTTP values.
+    if width < 79 or height < 24:
         line('BROWSER %s | HTTP %s' % (browser, requests or 'N/D'), 'metric')
         line('STIMA sessioni, NON persone')
         line('B %s | M %s consentite' % (gate['blocked'], gate['would_block']))

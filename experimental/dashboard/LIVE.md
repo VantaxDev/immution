@@ -390,3 +390,14 @@ truncate; --once remains the full-detail fallback.
 
 Backlog: full-layout service truncation reproduced and fixed on PR31 base;
 awaiting draft review. PR28's compact behavior is preserved. No rollout authorized.
+
+### Narrow full-height terminals (29 November nightly)
+
+At 70–78 usable columns the cockpit now selects the compact deck even with
+24 or more rows. The full site table requires 79 columns: previously its HTTP
+header and values were clipped at these intermediate widths. Compact Browser
+and HTTP totals, coverage, controls and service rows remain available; mapped
+site detail remains available via --once. The 79-column baseline is unchanged.
+
+Backlog: intermediate-width table overflow reproduced and fixed on PR32 base.
+Awaiting draft review; no rollout or production coverage claim.

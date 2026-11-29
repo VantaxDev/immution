@@ -32,6 +32,30 @@ class Cockpit(unittest.TestCase):
             finally:
                 r.close()
 
+    def test_full_table_only_when_http_column_fits(self):
+        with tempfile.TemporaryDirectory() as root:
+            r = make_reader(Path(root))
+            try:
+                for width in range(70, 80):
+                    for height in (24, 27):
+                        for help_visible in (False, True):
+                            with self.subTest(width=width, height=height, help=help_visible):
+                                rows = panel_rows(r, 'all', 'DEMO', width,
+                                                  help_visible, height=height)
+                                text = '\n'.join(t for t, _ in rows)
+                                headers = [t for t, _ in rows if 'SITO ' in t]
+                                for header in headers:
+                                    self.assertIn('HTTP', header)
+                                if width < 79:
+                                    self.assertFalse(headers)
+                                    self.assertIn('STIMA sessioni, NON persone', text)
+                                for label in ('HTTP', 'UNKNOWN', 'q quit'):
+                                    self.assertIn(label, text)
+                                self.assertEqual(len(rows), height)
+                                self.assertTrue(all(len(t) <= width for t, _ in rows))
+            finally:
+                r.close()
+
     def test_compact_scanner_and_internal_counts(self):
         with tempfile.TemporaryDirectory() as root:
             r = make_reader(Path(root))
