@@ -379,3 +379,14 @@ No dates, counts, selftest exclusions, or UNKNOWN/idle-or-gaps semantics change.
 Backlog: scope disclosure verified with other-Host and selftest-only dates and
 a missing selected Host. Review stack PR14–30 plus this candidate. Production
 coverage and release gates remain pending; no rollout authorized.
+
+### Full cockpit service-state visibility (29 November)
+
+The full cockpit now dedicates its health row to service results. The redundant
+History UNKNOWN prefix previously clipped Apache's state at 80x24 when Immution
+was activating/auto-restart. Coverage remains explicitly UNKNOWN in its panel;
+no probe, count, or history semantics change. Arbitrarily long states can still
+truncate; --once remains the full-detail fallback.
+
+Backlog: full-layout service truncation reproduced and fixed on PR31 base;
+awaiting draft review. PR28's compact behavior is preserved. No rollout authorized.
