@@ -140,7 +140,8 @@ def render(reader, site, status, width, height, help_visible, baseline,
     line('Selftest esclusi B=%s M=%s | Prioris escluso traffico | N/D != zero' %
          (summary['tests']['blocked'], summary['tests']['would_block']))
     line('Range [' + period + ' | ' + reader.window.name)
-    line('History UNKNOWN | Stato: ' + status, 'dim')
+    # Coverage is already labelled UNKNOWN above; reserve this row for probes.
+    line('Stato: ' + status, 'dim')
     edge()
     add('q quit  n/p sito  0 tutti  v vista  1/2/3/4 periodo  ? help  r refresh', 'section')
     return rows[:height]

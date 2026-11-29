@@ -104,6 +104,26 @@ class Cockpit(unittest.TestCase):
             finally:
                 r.close()
 
+    def test_full_layout_keeps_second_service_failure_visible(self):
+        with tempfile.TemporaryDirectory() as root:
+            r = make_reader(Path(root))
+            try:
+                for state in ('failed/failed', 'inactive/dead', 'unknown'):
+                    status = 'immution=activating/auto-restart apache2=' + state
+                    for height in (24, 27, 30):
+                        for help_visible in (False, True):
+                            with self.subTest(state=state, height=height, help=help_visible):
+                                rows = panel_rows(r, 'all', status, 79, help_visible,
+                                                  height=height)
+                                text = '\n'.join(t for t, _ in rows)
+                                self.assertIn(status, text)
+                                self.assertIn('COPERTURA UNKNOWN', text)
+                                self.assertIn('q quit', text)
+                                self.assertEqual(len(rows), height)
+                                self.assertTrue(all(len(t) <= 79 for t, _ in rows))
+            finally:
+                r.close()
+
     def test_configured_savings_survive_every_layout(self):
         from presentation import savings_rows
         with tempfile.TemporaryDirectory() as root:
