@@ -224,6 +224,10 @@ class Traffic:
             path = unquote(target.path).lower()
             suffix = Path(path).suffix
             page = method == 'GET' and int(status) == 200 and suffix in ('', '.html', '.htm', '.php') and not path.startswith(('/api/', '/health', '/metrics'))
+            # urlsplit removes literal tabs/newlines and leading C0 bytes.
+            # Never promote malformed referrers to same-site navigation evidence.
+            if any(ord(c) < 32 or ord(c) == 127 for c in referrer):
+                raise ValueError('referrer control')
             ref = urlsplit(referrer)
             same_ref = ref.scheme in ('http', 'https') and (ref.hostname or '').lower() == site
             internal = ip.is_loopback or ua.startswith(('IMMUTION-readonly-', 'Immution activation self-test'))

@@ -64,6 +64,23 @@ class TrafficTests(unittest.TestCase):
         self.assertEqual(self.reader.issues[(SITE, 'unparseable')], 0)
         self.assertEqual(self.totals()['browser_like'], 1)
 
+    def test_literal_referrer_controls_do_not_create_browser_evidence(self):
+        for ref in ('\x00https://' + SITE + '/',
+                    'https://exa\tmple.invalid/',
+                    'https://' + SITE + '/\x7f'):
+            with self.subTest(ref=repr(ref)):
+                self.reader.signature = None
+                self.refresh(row() + row(stamp='2026-11-06T10:00:54+00:00',
+                                         path='/about', ref=ref))
+                self.assertEqual(self.reader.issues[(SITE, 'unparseable')], 1)
+                self.assertEqual(self.totals()['browser_like'], 0)
+                self.assertEqual(sum(self.reader.summary()['records'].values()), 1)
+                self.assertIn('INCOMPLETE', '\n'.join(self.reader.report()))
+        # Encoded characters are legal URL data, not literal log controls.
+        self.refresh(visit().replace('https://' + SITE + '/', 'https://' + SITE + '/%01'))
+        self.assertEqual(self.reader.issues[(SITE, 'unparseable')], 0)
+        self.assertEqual(self.totals()['browser_like'], 1)
+
     def test_explicit_opt_in_default_unavailable_not_gate_subtraction(self):
         r = live.Reader([])
         self.addCleanup(r.close)

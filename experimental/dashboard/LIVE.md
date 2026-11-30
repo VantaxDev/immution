@@ -401,3 +401,14 @@ site detail remains available via --once. The 79-column baseline is unchanged.
 
 Backlog: intermediate-width table overflow reproduced and fixed on PR32 base.
 Awaiting draft review; no rollout or production coverage claim.
+
+### Literal referrer controls (30 November nightly)
+
+Combined records containing literal C0 or DEL bytes in the referrer now count
+as unparseable/INCOMPLETE rather than browser navigation evidence. URL parsing
+can otherwise discard tabs or leading controls and falsely recognize a same-site
+referrer. Normal percent-encoded URL characters remain accepted. No raw referrer
+is persisted, no new dependency/probe is added, and target policy is unchanged.
+
+Backlog: reproduced three malformed-referrer cases and fixed on PR33 source.
+Review pending; source coverage and rollout remain unverified/unauthorized.
