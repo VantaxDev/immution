@@ -412,3 +412,15 @@ is persisted, no new dependency/probe is added, and target policy is unchanged.
 
 Backlog: reproduced three malformed-referrer cases and fixed on PR33 source.
 Review pending; source coverage and rollout remain unverified/unauthorized.
+
+### Technical endpoint boundaries (1 December)
+
+Page heuristics exclude /api, /health and /metrics themselves and their slash
+subtrees, not unrelated names such as /healthcare or /metrics-guide. Previously
+those legitimate page names lost browser-compatible evidence, while /api itself
+could contribute. HTTP observations remain unchanged; categories remain estimates
+not people, coverage remains UNKNOWN/INCOMPLETE and bot/probe precedence is intact.
+
+Backlog: reproduced three boundary failures with synthetic two-page sessions;
+fixed on PR34 base, pending draft review. Endpoint roles are still heuristic,
+not application-specific knowledge; no rollout or production verification.
