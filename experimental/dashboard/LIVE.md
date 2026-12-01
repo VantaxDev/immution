@@ -424,3 +424,15 @@ not people, coverage remains UNKNOWN/INCOMPLETE and bot/probe precedence is inta
 Backlog: reproduced three boundary failures with synthetic two-page sessions;
 fixed on PR34 base, pending draft review. Endpoint roles are still heuristic,
 not application-specific knowledge; no rollout or production verification.
+
+### Request-target fragments (1 December nightly)
+
+Literal fragment delimiters in request targets now count as unparseable and
+INCOMPLETE, not browser-page evidence. Previously URL parsing silently dropped
+fragments, including a bare trailing #. Encoded %23 path/query data and referrer
+fragments remain accepted. No raw target persists; coverage remains UNKNOWN,
+session estimates are not people, and bot/internal precedence is unchanged.
+
+Backlog: three synthetic fragment regressions reproduced and fixed on PR35 base.
+Pending review; no production verification or rollout. Other URI validity rules
+remain heuristic and this does not introduce a full HTTP parser.
