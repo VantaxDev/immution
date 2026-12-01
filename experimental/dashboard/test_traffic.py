@@ -81,6 +81,22 @@ class TrafficTests(unittest.TestCase):
         self.assertEqual(self.reader.issues[(SITE, 'unparseable')], 0)
         self.assertEqual(self.totals()['browser_like'], 1)
 
+    def test_technical_endpoint_boundaries_preserve_real_pages(self):
+        for path, expected in (('/healthcare', 1), ('/metrics-guide', 1),
+                               ('/apiary', 1), ('/api', 0), ('/api/data', 0),
+                               ('/health', 0), ('/health/ready', 0),
+                               ('/metrics', 0), ('/metrics/detail', 0)):
+            with self.subTest(path=path):
+                self.reader = traffic.Traffic([(SITE, self.path)])
+                self.refresh(row() + row(stamp='2026-11-06T10:00:54+00:00',
+                                         path=path, ref='https://' + SITE + '/'))
+                self.assertEqual(self.totals()['browser_like'], expected)
+                self.assertEqual(self.totals()['ambiguous'], 1 - expected)
+                self.assertEqual(sum(self.reader.summary()['records'].values()), 2)
+                self.assertEqual(sum(self.totals().values()), 1)
+                self.assertFalse(self.reader.issues)
+                self.assertIn('coverage UNKNOWN', '\n'.join(self.reader.report()))
+
     def test_explicit_opt_in_default_unavailable_not_gate_subtraction(self):
         r = live.Reader([])
         self.addCleanup(r.close)

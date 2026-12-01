@@ -223,7 +223,10 @@ class Traffic:
                 raise ValueError('request target')
             path = unquote(target.path).lower()
             suffix = Path(path).suffix
-            page = method == 'GET' and int(status) == 200 and suffix in ('', '.html', '.htm', '.php') and not path.startswith(('/api/', '/health', '/metrics'))
+            # Match technical endpoint trees, not unrelated page-name prefixes.
+            technical = any(path == root or path.startswith(root + '/')
+                            for root in ('/api', '/health', '/metrics'))
+            page = method == 'GET' and int(status) == 200 and suffix in ('', '.html', '.htm', '.php') and not technical
             # urlsplit removes literal tabs/newlines and leading C0 bytes.
             # Never promote malformed referrers to same-site navigation evidence.
             if any(ord(c) < 32 or ord(c) == 127 for c in referrer):
