@@ -216,6 +216,11 @@ class Traffic:
             # Percent escapes remain encoded here (normal Apache log output).
             if any(ord(c) < 32 or ord(c) == 127 for c in target):
                 raise ValueError('request target control')
+            # Origin-form request targets cannot contain URI fragments. Check
+            # the literal delimiter: urlsplit loses an empty trailing fragment.
+            # Encoded %23 remains valid path/query data; referrers are separate.
+            if '#' in target:
+                raise ValueError('request target fragment')
             target = urlsplit(target)
             # Relative origin-form only; neither absolute-form proxy nor URI hosts
             # establish which site was visited. The mapping comes from the operator.

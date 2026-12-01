@@ -81,6 +81,24 @@ class TrafficTests(unittest.TestCase):
         self.assertEqual(self.reader.issues[(SITE, 'unparseable')], 0)
         self.assertEqual(self.totals()['browser_like'], 1)
 
+    def test_request_fragments_are_not_page_evidence(self):
+        for path in ('/about#section', '/about#', '/about?q=x#section'):
+            with self.subTest(path=path):
+                self.reader = traffic.Traffic([(SITE, self.path)])
+                self.refresh(row() + row(stamp='2026-11-06T10:00:54+00:00',
+                                         path=path, ref='https://' + SITE + '/'))
+                self.assertEqual(self.reader.issues[(SITE, 'unparseable')], 1)
+                self.assertEqual(self.totals()['browser_like'], 0)
+                self.assertEqual(sum(self.reader.summary()['records'].values()), 1)
+                self.assertIn('INCOMPLETE', '\n'.join(self.reader.report()))
+        # Encoded hashes are path/query data; fragments in referrers are legal.
+        for path in ('/about%23section', '/about?q=%23section'):
+            self.reader = traffic.Traffic([(SITE, self.path)])
+            self.refresh(row() + row(stamp='2026-11-06T10:00:54+00:00',
+                                     path=path, ref='https://' + SITE + '/#section'))
+            self.assertFalse(self.reader.issues)
+            self.assertEqual(self.totals()['browser_like'], 1)
+
     def test_technical_endpoint_boundaries_preserve_real_pages(self):
         for path, expected in (('/healthcare', 1), ('/metrics-guide', 1),
                                ('/apiary', 1), ('/api', 0), ('/api/data', 0),
