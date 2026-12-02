@@ -81,6 +81,24 @@ class TrafficTests(unittest.TestCase):
         self.assertEqual(self.reader.issues[(SITE, 'unparseable')], 0)
         self.assertEqual(self.totals()['browser_like'], 1)
 
+    def test_malformed_percent_escapes_do_not_create_browser_evidence(self):
+        for path in ('/about%', '/about%2', '/about%GG', '/about?q=%XZ'):
+            with self.subTest(path=path):
+                self.reader = traffic.Traffic([(SITE, self.path)])
+                self.refresh(row() + row(stamp='2026-11-06T10:00:54+00:00',
+                                         path=path, ref='https://' + SITE + '/'))
+                self.assertEqual(self.reader.issues[(SITE, 'unparseable')], 1)
+                self.assertEqual(self.totals()['browser_like'], 0)
+                self.assertEqual(sum(self.reader.summary()['records'].values()), 1)
+                self.assertIn('INCOMPLETE', '\n'.join(self.reader.report()))
+        for path in ('/about%25', '/caf%C3%A9', '/about?q=%2f', '/about%252G'):
+            with self.subTest(valid=path):
+                self.reader = traffic.Traffic([(SITE, self.path)])
+                self.refresh(row() + row(stamp='2026-11-06T10:00:54+00:00',
+                                         path=path, ref='https://' + SITE + '/'))
+                self.assertFalse(self.reader.issues)
+                self.assertEqual(self.totals()['browser_like'], 1)
+
     def test_request_fragments_are_not_page_evidence(self):
         for path in ('/about#section', '/about#', '/about?q=x#section'):
             with self.subTest(path=path):

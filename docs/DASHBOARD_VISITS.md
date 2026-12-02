@@ -162,3 +162,14 @@ Cockpit PR25 follow-up: restored configured savings in compact/tiny views,
 space-budgeted ASCII savings digits (>=27 rows), and explicit hidden/monitor-only
 Other totals. Full dashboard suite required after redesign; original evidence
 retained separately from follow-up logs and captures.
+
+## 2026-12-02 request-target percent syntax
+
+Completed: reject incomplete/non-hex percent escapes in request paths and queries
+before they can contribute browser-compatible evidence. Four synthetic malformed
+cases fail before the runtime fix; valid escapes (including encoded percent and
+UTF-8 bytes) remain accepted, without recursive decoding. Rejected observations
+contribute unparseable/INCOMPLETE; coverage remains UNKNOWN.
+
+Pending: independent review/integration of the stacked drafts; no engine rollout.
+Website development update is a separate live-snapshot candidate pending review.

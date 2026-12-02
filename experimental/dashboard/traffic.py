@@ -221,6 +221,10 @@ class Traffic:
             # Encoded %23 remains valid path/query data; referrers are separate.
             if '#' in target:
                 raise ValueError('request target fragment')
+            # Validate URI escape syntax before decoding; unquote otherwise
+            # silently preserves malformed escapes as plausible page names.
+            if re.search(r'%(?![0-9A-Fa-f]{2})', target):
+                raise ValueError('request target escape')
             target = urlsplit(target)
             # Relative origin-form only; neither absolute-form proxy nor URI hosts
             # establish which site was visited. The mapping comes from the operator.
