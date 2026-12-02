@@ -81,6 +81,25 @@ class TrafficTests(unittest.TestCase):
         self.assertEqual(self.reader.issues[(SITE, 'unparseable')], 0)
         self.assertEqual(self.totals()['browser_like'], 1)
 
+    def test_invalid_referrer_ports_do_not_create_browser_evidence(self):
+        for port in ('abc', '-1', '65536', '443extra'):
+            with self.subTest(invalid=port):
+                self.reader = traffic.Traffic([(SITE, self.path)])
+                self.refresh(row() + row(stamp='2026-11-06T10:00:54+00:00',
+                                         path='/about', ref='https://' + SITE + ':' + port + '/'))
+                self.assertEqual(self.reader.issues[(SITE, 'unparseable')], 1)
+                self.assertEqual(self.totals()['browser_like'], 0)
+                self.assertEqual(sum(self.reader.summary()['records'].values()), 1)
+                self.assertIn('INCOMPLETE', '\n'.join(self.reader.report()))
+        # Valid explicit ports do not change the operator's hostname mapping.
+        for port in ('0', '443', '8443', '65535'):
+            with self.subTest(valid=port):
+                self.reader = traffic.Traffic([(SITE, self.path)])
+                self.refresh(row() + row(stamp='2026-11-06T10:00:54+00:00',
+                                         path='/about', ref='https://' + SITE + ':' + port + '/'))
+                self.assertFalse(self.reader.issues)
+                self.assertEqual(self.totals()['browser_like'], 1)
+
     def test_malformed_percent_escapes_do_not_create_browser_evidence(self):
         for path in ('/about%', '/about%2', '/about%GG', '/about?q=%XZ'):
             with self.subTest(path=path):

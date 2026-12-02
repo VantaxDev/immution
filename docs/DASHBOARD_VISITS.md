@@ -173,3 +173,15 @@ contribute unparseable/INCOMPLETE; coverage remains UNKNOWN.
 
 Pending: independent review/integration of the stacked drafts; no engine rollout.
 Website development update is a separate live-snapshot candidate pending review.
+
+## 2026-12-02 referrer port validation (nightly)
+
+Completed: reject HTTP(S) referrers with nonnumeric or out-of-range explicit
+ports before using them as navigation evidence. Four synthetic cases previously
+created browser-like groups; now contribute unparseable/INCOMPLETE instead.
+Valid explicit ports, including range boundaries, retain hostname-based mapping.
+No network calls, port-based site inference or identity data added.
+
+Pending: review/integration of stacked drafts; no merge or engine deployment.
+PR37 percent-escape fix and website publication were already completed earlier
+and are not counted as new nightly work. Website checkpoint above is historical.

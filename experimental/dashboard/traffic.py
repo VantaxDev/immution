@@ -241,6 +241,10 @@ class Traffic:
             if any(ord(c) < 32 or ord(c) == 127 for c in referrer):
                 raise ValueError('referrer control')
             ref = urlsplit(referrer)
+            # urlsplit validates ports lazily: hostname alone accepts nonnumeric
+            # or out-of-range ports, which must not become navigation evidence.
+            if ref.scheme in ('http', 'https'):
+                _ = ref.port  # raises ValueError for malformed explicit ports
             same_ref = ref.scheme in ('http', 'https') and (ref.hostname or '').lower() == site
             internal = ip.is_loopback or ua.startswith(('IMMUTION-readonly-', 'Immution activation self-test'))
             bot, browser, probe = bool(BOT.search(ua)), bool(BROWSER.search(ua)), bool(PROBE.search(path))
