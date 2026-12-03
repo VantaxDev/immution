@@ -100,6 +100,23 @@ class TrafficTests(unittest.TestCase):
                 self.assertFalse(self.reader.issues)
                 self.assertEqual(self.totals()['browser_like'], 1)
 
+    def test_literal_spaces_in_referrers_do_not_create_browser_evidence(self):
+        for ref in (' https://' + SITE + '/', 'https://' + SITE + '/with spaces',
+                    'https://' + SITE + '/?q=a b', 'https://' + SITE + '/ '):
+            with self.subTest(ref=repr(ref)):
+                self.reader = traffic.Traffic([(SITE, self.path)])
+                self.refresh(row() + row(stamp='2026-11-06T10:00:54+00:00',
+                                         path='/about', ref=ref))
+                self.assertEqual(self.reader.issues[(SITE, 'unparseable')], 1)
+                self.assertEqual(self.totals()['browser_like'], 0)
+                self.assertEqual(sum(self.reader.summary()['records'].values()), 1)
+                self.assertIn('INCOMPLETE', '\n'.join(self.reader.report()))
+        # Encoded spaces and the missing-referrer placeholder are unaffected.
+        self.reader = traffic.Traffic([(SITE, self.path)])
+        self.refresh(visit().replace('https://' + SITE + '/', 'https://' + SITE + '/with%20spaces'))
+        self.assertFalse(self.reader.issues)
+        self.assertEqual(self.totals()['browser_like'], 1)
+
     def test_malformed_percent_escapes_do_not_create_browser_evidence(self):
         for path in ('/about%', '/about%2', '/about%GG', '/about?q=%XZ'):
             with self.subTest(path=path):

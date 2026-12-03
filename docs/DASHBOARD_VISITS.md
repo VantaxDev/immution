@@ -185,3 +185,12 @@ No network calls, port-based site inference or identity data added.
 Pending: review/integration of stacked drafts; no merge or engine deployment.
 PR37 percent-escape fix and website publication were already completed earlier
 and are not counted as new nightly work. Website checkpoint above is historical.
+
+
+## 2026-12-03 literal spaces in referrers
+
+An HTTP log referrer containing a raw space is unparseable/INCOMPLETE rather
+than being silently normalized into same-site evidence. Encoded spaces and
+the absent-referrer marker are unchanged. Synthetic tests cover leading,
+trailing, path and query spaces. The parent nightly referrer-port correction
+is included in this source stack. No new probe, dependency or deployment.
