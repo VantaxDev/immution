@@ -80,6 +80,41 @@ class Cockpit(unittest.TestCase):
             finally:
                 r.close()
 
+    def test_compact_view_has_distinct_decks(self):
+        with tempfile.TemporaryDirectory() as root:
+            r = make_reader(Path(root))
+            try:
+                for width, height in ((39, 14), (39, 16), (69, 24), (79, 14)):
+                    for site in ('all', 'rivista.invalid', 'archivio.invalid'):
+                        with self.subTest(width=width, height=height, site=site):
+                            summary = r.summary(site)
+                            before = summary['counts'].copy()
+                            def render(view):
+                                rows = panel_rows(r, site, 'DEMO', width, height=height, view=view)
+                                self.assertEqual(len(rows), height)
+                                self.assertTrue(all(len(t) <= width and t.isascii() for t, _ in rows))
+                                return '\n'.join(t for t, _ in rows)
+
+                            traffic, gate = render('traffic'), render('gate')
+                            self.assertIn('COCKPIT / TRAFFICO', traffic)
+                            self.assertIn('COCKPIT / BLOCCHI', gate)
+                            self.assertIn('Scanner', traffic)
+                            self.assertNotIn('Scanner', gate)
+                            self.assertIn('Host dichiarati, non verificati', gate)
+                            if site == 'archivio.invalid':
+                                self.assertIn('Nessun blocco osservato', gate)
+                            else:
+                                self.assertIn('rivista.invalid B 4 M 4', gate)
+                            self.assertIn('B %s | M %s consentite' %
+                                          (before['blocked'], before['would_block']), gate)
+                            for screen in (traffic, gate):
+                                for label in ('DATI SINTETICI', 'UNKNOWN', 'N/D',
+                                              'Selftest esclusi', 'MB RISPARMIATI: N/D', 'q quit'):
+                                    self.assertIn(label, screen)
+                            self.assertEqual(before, r.summary(site)['counts'])
+            finally:
+                r.close()
+
     def test_compact_health_when_row_available(self):
         with tempfile.TemporaryDirectory() as root:
             r = make_reader(Path(root))

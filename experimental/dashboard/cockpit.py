@@ -46,19 +46,32 @@ def render(reader, site, status, width, height, help_visible, baseline,
                      'Non persone; HTTP %s' % (requests or 'N/D'), savings):
             add(text, 'metric' if text == savings else 'normal')
         return rows[:height-1] + [(fit('q quit ? help', width), 'section')]
-    edge((marker + ' / COCKPIT') if width < 70 else ('IMMUTION COCKPIT / ' + marker))
     # The fixed site table needs 79 usable columns, including its frame.
     # Below that, use the compact deck rather than clipping HTTP values.
     if width < 79 or height < 24:
+        edge('COCKPIT / ' + ('BLOCCHI' if view == 'gate' else 'TRAFFICO'))
         line('BROWSER %s | HTTP %s' % (browser, requests or 'N/D'), 'metric')
         line('STIMA sessioni, NON persone')
         line('B %s | M %s consentite' % (gate['blocked'], gate['would_block']))
-        edge('COPERTURA')
+        edge('COPERTURA / ' + ('DATI SINTETICI' if demo else marker))
         line(coverage, 'section')
         line(period)
         line('N/D = non osservato | ' + site)
         if help_visible:
             body = ['HELP / READ ONLY; n/p sito', '1/2/3/4 o t periodo', '? aiuto; r refresh; q quit']
+        elif view == 'gate':
+            ranked, other, other_hosts = top_hosts(summary, min(top_n, 1), site)
+            if ranked:
+                name, values = ranked[0]
+                totals = ' B %s M %s' % (values['blocked'], values['would_block'])
+                first_host = fit(name, max(0, width-4-len(totals))) + totals
+            else:
+                first_host = 'Nessun blocco osservato' if not gate['blocked'] else 'Nessun host in classifica'
+            body = ['Host dichiarati, non verificati',
+                    'Selftest esclusi B=%s M=%s' % (summary['tests']['blocked'], summary['tests']['would_block']),
+                    first_host,
+                    savings,
+                    'Other %s host: B %s M %s' % (other_hosts, other['blocked'], other['would_block'])]
         else:
             body = ['Amb %s | Bot UA %s' % (counts['ambiguous'] if requests else 'N/D', counts['declared_bot'] if requests else 'N/D'),
                     'Selftest esclusi B=%s M=%s' % (summary['tests']['blocked'], summary['tests']['would_block']),
@@ -82,6 +95,7 @@ def render(reader, site, status, width, height, help_visible, baseline,
         edge()
         add('q quit ? help v vista t periodo r refresh', 'section')
         return rows[:height]
+    edge('IMMUTION COCKPIT / ' + marker)
     # 24-row baseline: full-width KPI deck and independent, scaled instruments.
     line('BROWSER %s STIMA | HTTP %s | TOTAL BLOCKED %s | TOTAL MONITOR %s' %
          (browser, requests or 'N/D', gate['blocked'], gate['would_block']), 'metric')
