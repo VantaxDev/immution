@@ -194,3 +194,13 @@ than being silently normalized into same-site evidence. Encoded spaces and
 the absent-referrer marker are unchanged. Synthetic tests cover leading,
 trailing, path and query spaces. The parent nightly referrer-port correction
 is included in this source stack. No new probe, dependency or deployment.
+
+## Compact ASCII cockpit: view toggle
+
+The compact deck now labels the active view. `v` switches between traffic
+categories and a blocks view with the top claimed Host (ranked by enforced
+blocks). B and M remain separate; M denotes monitor-only requests that were
+allowed. The remaining Host totals appear if there is room, and `--once`
+retains the complete breakdown. Host claims are unverified. Coverage and
+service warnings remain visible under the existing viewport limits; no
+collector or policy behavior changed.
