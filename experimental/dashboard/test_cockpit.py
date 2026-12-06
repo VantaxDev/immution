@@ -32,6 +32,37 @@ class Cockpit(unittest.TestCase):
             finally:
                 r.close()
 
+    def test_tiny_view_shows_the_selected_data(self):
+        with tempfile.TemporaryDirectory() as root:
+            r = make_reader(Path(root))
+            try:
+                for width, height in ((19, 6), (24, 8), (31, 12), (39, 8)):
+                    with self.subTest(width=width, height=height):
+                        traffic, gate = [
+                            panel_rows(r, 'all', 'DEMO', width, height=height, view=view)
+                            for view in ('traffic', 'gate')
+                        ]
+                        for rows in (traffic, gate):
+                            self.assertLessEqual(len(rows), height)
+                            self.assertTrue(all(len(t) <= width and t.isascii() for t, _ in rows))
+                            self.assertEqual(rows[0][0], 'DATI SINTETICI')
+                            self.assertEqual(rows[2][0], 'UNKNOWN')
+                        self.assertIn('TRAFFICO', traffic[1][0])
+                        self.assertIn('Browser', traffic[3][0])
+                        self.assertIn('BLOCCHI', gate[1][0])
+                        self.assertEqual(gate[3][0], 'B 4 | M 4')
+                        self.assertEqual(gate[4][0], 'M: solo monitor')
+                        for rows in (traffic, gate):
+                            self.assertTrue(rows[-1][0].startswith('q quit ? help v'))
+                selected = panel_rows(r, 'archivio.invalid', 'DEMO', 24,
+                                      height=8, view='gate')
+                self.assertEqual(selected[3][0], 'B 0 | M 0')
+                r.warnings.append('synthetic missing source')
+                limited = panel_rows(r, 'all', 'DEMO', 24, height=8, view='gate')
+                self.assertEqual(limited[2][0], 'UNKNOWN / INCOMPLETE')
+            finally:
+                r.close()
+
     def test_full_table_only_when_http_column_fits(self):
         with tempfile.TemporaryDirectory() as root:
             r = make_reader(Path(root))

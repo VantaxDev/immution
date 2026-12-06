@@ -204,3 +204,12 @@ allowed. The remaining Host totals appear if there is room, and `--once`
 retains the complete breakdown. Host claims are unverified. Coverage and
 service warnings remain visible under the existing viewport limits; no
 collector or policy behavior changed.
+
+### Tiny cockpit view
+
+At reduced heights or widths (for example, a 20×6 terminal), the heading
+follows the selected view. Press `v` for Traffic estimates or Blocks with
+separate enforced (B) and monitor-only (M) counts. The demo/read-only marker,
+unknown coverage, and quit control retain priority. In extremely small
+viewports the counters may not fit; enlarge the terminal for more detail.
+The same underlying totals and read-only behavior are unchanged.
