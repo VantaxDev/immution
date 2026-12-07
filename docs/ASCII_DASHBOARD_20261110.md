@@ -90,3 +90,10 @@ accepts a changed site prefix because curses may reuse its unchanged suffix;
 full site navigation is independently asserted on renderer frames.
 Hosted tests/ubuntu-integration must be green on the final published SHA;
 see the PR checks. No real-data/SSH/deployment acceptance is claimed here.
+
+### Tiny viewport scope (2026-12-07)
+At eight or more rows the tiny deck retains the selected site; at nine rows
+and 30 columns it also displays both ISO dates, with an exclusive end `)`.
+Smaller viewports retain metric, coverage and quit priority. Collectors,
+counts and estimation semantics are unchanged. Remaining: review the stacked
+PRs before integration; deployment is separately authorized.

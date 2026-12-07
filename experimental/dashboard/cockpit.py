@@ -49,6 +49,11 @@ def render(reader, site, status, width, height, help_visible, baseline,
         for text in (('DATI SINTETICI' if demo else marker), label + ' / IMMUTION',
                      coverage, *details, savings):
             add(text, 'metric' if text == savings else 'normal')
+        # Spare tiny rows retain the scope of the displayed counters.
+        if height >= 8:
+            add('Sito: ' + site)
+        if height >= 9 and width >= 30:
+            add('Range %s..%s)' % (reader.window.start.date(), reader.window.end.date()))
         keys = 'q quit ? help'
         if width >= 21:
             keys += ' v vista'

@@ -264,3 +264,25 @@ class Cockpit(unittest.TestCase):
                 r.close()
 
 if __name__=='__main__': unittest.main()
+
+class TinyScope(unittest.TestCase):
+    def test_selected_site_and_range_use_spare_tiny_rows(self):
+        with tempfile.TemporaryDirectory() as root:
+            r = make_reader(Path(root))
+            try:
+                before = r.summary()['counts'].copy()
+                for view in ('traffic', 'gate'):
+                    for site in ('all', 'example.test'):
+                        for width, height in ((24, 8), (31, 9), (39, 9)):
+                            rows = panel_rows(r, site, 'DEMO', width, height=height, view=view)
+                            text = '\n'.join(t for t, _ in rows)
+                            self.assertIn('Sito: ' + site, text)
+                            self.assertIn('UNKNOWN', text)
+                            self.assertIn('q quit', rows[-1][0])
+                            self.assertLessEqual(len(rows), height)
+                            self.assertTrue(all(len(t) <= width for t, _ in rows))
+                            if width >= 30 and height >= 9:
+                                self.assertIn('%s..%s)' % (r.window.start.date(), r.window.end.date()), text)
+                self.assertEqual(before, r.summary()['counts'])
+            finally:
+                r.close()
