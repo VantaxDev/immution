@@ -22,6 +22,7 @@ $_SERVER = [
     'HTTP_ACCEPT_LANGUAGE' => 'en',
 ];
 
+define('IMMUTION_GATE_LIBRARY_ONLY', true);
 require __DIR__ . '/../src/gate.php';
 
 immution_test_assert(immution_client_ip() === '192.0.2.10', 'forwarding headers must not replace REMOTE_ADDR');
@@ -59,37 +60,24 @@ foreach ([
 unlink($stateFile);
 rmdir($runtime);
 
-$logFile = tempnam(sys_get_temp_dir(), 'immution-php-');
-immution_test_assert($logFile !== false, 'temporary log creation');
-@unlink($logFile);
-
-$_SERVER['HTTP_HOST'] = '=formula.example';
-immution_log_event(
-    'would_block',
-    '192.0.2.10',
-    [
-        'score' => 55.5,
-        'requests' => 4,
-        'errors_404' => 3,
-        'probes' => 1,
-        'reasons' => ['test probe'],
-    ],
-    [
-        'log_enabled' => true,
-        'log_file' => $logFile,
-    ]
-);
-
-$handle = @fopen($logFile, 'rb');
-immution_test_assert($handle !== false, 'event log is readable');
-$header = fgetcsv($handle);
-$row = fgetcsv($handle);
-fclose($handle);
-@unlink($logFile);
-
-immution_test_assert(is_array($header) && count($header) === 11, 'CSV header');
-immution_test_assert(is_array($row) && count($row) === 11, 'CSV event row');
-immution_test_assert($row[1] === 'would_block', 'CSV action');
-immution_test_assert($row[3] === "'=formula.example", 'attacker-controlled CSV field is neutralized');
+// The single-file gate emits one bounded datagram; only the separate writer opens CSV.
+$dir = sys_get_temp_dir() . '/immution-socket-' . uniqid();
+mkdir($dir, 0700);
+$path = $dir . '/events.sock';
+$socket = socket_create(AF_UNIX, SOCK_DGRAM, 0);
+immution_test_assert(socket_bind($socket, $path), 'private fixture socket');
+socket_set_nonblock($socket);
+$_SERVER['HTTP_HOST'] = 'example.test';
+immution_log_event('would_block', '192.0.2.10', ['reasons' => ['ordinary note']],
+    ['log_enabled' => true, 'log_file' => $dir . '/events.csv', 'log_socket' => $path]);
+$n = socket_recv($socket, $packet, IMMUTION_LOG_MAX + 1, 0);
+immution_test_assert($n > 0 && $n <= IMMUTION_LOG_MAX, 'bounded local record');
+$fields = explode("\0", $packet);
+immution_test_assert(count($fields) === 12 && $fields[0] === 'IG1:' . hash('sha256', $dir . '/events.csv') &&
+    $fields[2] === 'would_block' && $fields[11] === 'ordinary note', 'packet schema');
+immution_test_assert(!file_exists($dir . '/events.csv'), 'producer never creates the CSV');
+socket_close($socket);
+unlink($path);
+rmdir($dir);
 
 fwrite(STDOUT, 'PHP gate smoke test passed on PHP ' . PHP_VERSION . PHP_EOL);

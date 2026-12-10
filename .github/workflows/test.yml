@@ -61,12 +61,15 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php-version }}
+          extensions: sockets, shmop, ctype
           coverage: none
           tools: none
       - name: Syntax and behavior
         run: |
           php --version
           php -l src/gate.php
+          php -l src/gate-log.php
           php -l config/gate-config.php.example
           php -l experimental/gate_optimized.php
           php -d display_errors=1 -d error_reporting=E_ALL tests/test_php_gate.php
+          python3 tests/acceptance/gate_logging.py

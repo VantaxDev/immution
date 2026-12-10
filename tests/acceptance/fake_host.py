@@ -51,8 +51,8 @@ def interrupt_uninstall(boundary):
             os.kill(os.getppid(), getattr(signal, 'SIG' + name.upper()))
 
 if command == 'php':
-    # Real CLI, without ambient system php.ini/auto_prepend or extensions.
-    os.execv('/usr/bin/php', ['/usr/bin/php', '-n'] + args)
+    # Real CLI, without ambient system php.ini/auto_prepend; load just the logging extensions.
+    os.execv('/usr/bin/php', ['/usr/bin/php', '-n', '-d', 'extension=sockets', '-d', 'extension=shmop'] + args)
 
 if command in ('install', 'mv'):
     operands = []

@@ -258,7 +258,9 @@ Gate settings: `/etc/immution/gate-config.php`
 - `mode`: `monitor` or `block`;
 - `whitelist`: exact IPv4/IPv6 addresses or CIDR ranges;
 - `exclude_paths`: anchored regular expressions (gate bypass only; the daemon still scores these requests);
-- `log_enabled` and `log_file`.
+- `log_enabled` and `log_file`: same event schema and destination, now written by a separate local consumer;
+- `log_socket` and `log_loss_key`: local handoff and independent loss accounting.
+  See [gate logging](docs/GATE_LOGGING.md) for requirements, rotation and how to interpret incomplete delivery.
 
 After daemon changes:
 

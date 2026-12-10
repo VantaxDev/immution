@@ -1,5 +1,5 @@
 /var/log/immution/*.csv {
-    # Parent directory is group-writable for PHP event logging.
+    # Parent directory is group-writable for the unprivileged gate event writer.
     su www-data www-data
     daily
     rotate 30

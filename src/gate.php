@@ -15,16 +15,23 @@ const IMMUTION_CONFIG_FILE = '/etc/immution/gate-config.php';
 function immution_config(): array
 {
     static $config = null;
-    if (is_array($config)) {
-        return $config;
+    if ($config === null) {
+        $config = immution_read_config(IMMUTION_CONFIG_FILE, false);
     }
+    return $config;
+}
 
+/** @return array<string,mixed> */
+function immution_read_config(string $file, bool $strict): array
+{
     $defaults = [
         'enabled' => true,
         'mode' => 'monitor',
         'runtime_dir' => '/run/immution',
         'log_enabled' => true,
         'log_file' => '/var/log/immution/events.csv',
+        'log_socket' => '/run/immution-gate-log/events.sock',
+        'log_loss_key' => 0x494d4701,
         'whitelist' => [],
         'exclude_paths' => [
             '#^/api/health(?:/|$)#',
@@ -33,16 +40,23 @@ function immution_config(): array
     ];
 
     $loaded = [];
-    if (is_file(IMMUTION_CONFIG_FILE) && is_readable(IMMUTION_CONFIG_FILE)) {
+    if (is_file($file) && is_readable($file)) {
         try {
-            $value = require IMMUTION_CONFIG_FILE;
+            $value = require $file;
             if (is_array($value)) {
                 $loaded = $value;
+            } elseif ($strict) {
+                throw new RuntimeException('Invalid gate configuration');
             }
         } catch (Throwable $error) {
+            if ($strict) {
+                throw $error;
+            }
             // A broken optional config must not take down every PHP request.
             $loaded = [];
         }
+    } elseif ($strict) {
+        throw new RuntimeException('Gate configuration unavailable');
     }
 
     $config = array_replace($defaults, $loaded);
@@ -165,71 +179,128 @@ function immution_load_state(string $ip, string $runtimeDir)
     return $age >= -60 && $age <= 3600 ? $data : null;
 }
 
-function immution_bounded_header(string $name, int $limit): string
+// Wire v1: version and eleven NUL-separated, control-free UTF-8 fields.
+// The limits are in bytes, not characters; bound copies before sanitising.
+const IMMUTION_LOG_MAX = 6144;
+const IMMUTION_LOSS_MAGIC = "IMLOSS1!";
+const IMMUTION_STAT_SLOTS = 4194304; // Linux PID_MAX_LIMIT (exclusive).
+const IMMUTION_STAT_GROUP = 1024;
+const IMMUTION_STAT_MAP = 24; // magic, completed writes, counter epoch; then one byte per group.
+const IMMUTION_STAT_BASE = 8192; // page-aligned counters, demand-paged across all workers.
+const IMMUTION_LOSS_SIZE = IMMUTION_STAT_BASE + 8 * IMMUTION_STAT_SLOTS;
+
+function immution_log_text($value, int $limit): string
 {
-    $value = $_SERVER[$name] ?? '';
     if (!is_string($value)) {
         return '';
     }
-    $value = preg_replace('/[\x00-\x1F\x7F]/u', '', $value) ?? '';
-    return substr($value, 0, $limit);
+    $text = preg_replace('/[\x00-\x1f\x7f]/', '', substr($value, 0, $limit));
+    // A byte cap can split the last UTF-8 character. Never emit invalid CSV text.
+    for ($i = 0; $i <= 3; ++$i) {
+        if (preg_match('//u', $text) === 1) {
+            return $text;
+        }
+        $text = substr($text, 0, -1);
+    }
+    return '';
 }
 
 function immution_csv_safe(string $value): string
 {
-    // Prevent formula execution when an administrator opens the CSV in a
-    // spreadsheet. Request headers and paths are attacker-controlled.
     if ($value !== '' && in_array($value[0], ['=', '+', '-', '@'], true)) {
         return "'" . $value;
     }
     return $value;
 }
 
-/** @param array<string,mixed> $data */
+/** Attach only to an independently provisioned counter. No creation, lock or log I/O. */
+function immution_loss_segment($key, string $access)
+{
+    if (!is_int($key) || $key < 1 || $key > 0x7fffffff || !function_exists('shmop_open')) {
+        return false;
+    }
+    $shm = @shmop_open($key, $access, 0, 0);
+    return $shm !== false && shmop_size($shm) === IMMUTION_LOSS_SIZE
+        && shmop_read($shm, 0, 8) === IMMUTION_LOSS_MAGIC ? $shm : false;
+}
+
+// Two monotone u31 counters per PID: offers and definite drops. No shared
+// read/modify/write between simultaneously executing FPM/prefork processes.
+function immution_count_event($shm, bool $drop): bool
+{
+    try {
+        $pid = getmypid();
+        if ($shm === false || $pid < 1 || $pid >= IMMUTION_STAT_SLOTS) {
+            return false;
+        }
+        // Marking the same byte is idempotent. A stats read need not fault in
+        // untouched pages for every possible Linux PID.
+        $group = IMMUTION_STAT_MAP + intdiv($pid, IMMUTION_STAT_GROUP);
+        if (shmop_read($shm, $group, 1) === "\0" && shmop_write($shm, "\1", $group) !== 1) {
+            return false;
+        }
+        $offset = IMMUTION_STAT_BASE + 8 * $pid + ($drop ? 4 : 0);
+        $count = unpack('Nn', shmop_read($shm, $offset, 4))['n'];
+        return $count >= 0x7fffffff || shmop_write($shm, pack('N', $count + 1), $offset) === 4;
+    } catch (Throwable $ignored) {
+        return false;
+    }
+}
+
+function immution_event_packet(string $action, string $ip, array $data, string $file): string
+{
+    $parts = [];
+    if (isset($data['reasons']) && is_array($data['reasons'])) {
+        foreach (array_slice($data['reasons'], 0, 5) as $reason) {
+            $parts[] = immution_log_text($reason, 2000);
+        }
+    }
+    return implode("\0", [
+        'IG1:' . hash('sha256', $file), gmdate('c'), $action, $ip,
+        immution_log_text($_SERVER['HTTP_HOST'] ?? '', 255),
+        immution_log_text($_SERVER['REQUEST_URI'] ?? '', 2048),
+        (string)round((float)($data['score'] ?? 0), 2),
+        (string)(int)($data['requests'] ?? 0),
+        (string)(int)($data['errors_404'] ?? 0),
+        (string)(int)($data['probes'] ?? 0),
+        immution_log_text($_SERVER['HTTP_USER_AGENT'] ?? '', 512),
+        immution_log_text(implode(' | ', $parts), 2000),
+    ]);
+}
+
+/** Best effort. One local datagram, no retry/ACK, file fallback or deferred PHP work. */
 function immution_log_event(string $action, string $ip, array $data, array $config)
 {
-    if (empty($config['log_enabled']) || !is_string($config['log_file'])) {
+    if (empty($config['log_enabled'])) {
         return;
     }
-
-    $file = $config['log_file'];
-    $handle = @fopen($file, 'ab');
-    if ($handle === false) {
-        return;
+    $shm = false;
+    try {
+        $shm = immution_loss_segment($config['log_loss_key'] ?? null, 'w');
+        immution_count_event($shm, false);
+    } catch (Throwable $ignored) {
+        // Loss telemetry is independent; still try to deliver the event.
     }
-
-    // The directory is restricted too; keep newly created logs consistent
-    // with logrotate, rather than inheriting Apache's process umask.
-    @chmod($file, 0640);
-    if (flock($handle, LOCK_EX)) {
-        // Check after acquiring the lock: two first requests can both observe
-        // an empty file before locking and otherwise duplicate the CSV header.
-        $stat = fstat($handle);
-        if ($stat !== false && $stat['size'] === 0) {
-            fputcsv($handle, [
-                'timestamp', 'action', 'ip', 'host', 'request_uri', 'score',
-                'requests', 'errors_404', 'probes', 'user_agent', 'reasons',
-            ], ',', '"', '\\');
+    try {
+        $path = $config['log_socket'] ?? null;
+        $file = $config['log_file'] ?? null;
+        if (is_string($file) && $file !== '' && $file[0] === '/' && strlen($file) <= 4095
+            && is_string($path) && $path !== ''
+            && $path[0] === '/' && strlen($path) <= 107 && strpos($path, "\0") === false) {
+            $packet = immution_event_packet($action, $ip, $data, $file);
+            $n = strlen($packet);
+            if ($n <= IMMUTION_LOG_MAX) {
+                $sock = @socket_create(AF_UNIX, SOCK_DGRAM, 0);
+                if ($sock !== false && @socket_set_nonblock($sock)
+                    && @socket_sendto($sock, $packet, $n, MSG_DONTWAIT, $path) === $n) {
+                    return;
+                }
+            }
         }
-
-        $reasons = $data['reasons'] ?? [];
-        $reasonText = is_array($reasons) ? implode(' | ', array_slice($reasons, 0, 5)) : '';
-        fputcsv($handle, [
-            gmdate('c'),
-            $action,
-            $ip,
-            immution_csv_safe(immution_bounded_header('HTTP_HOST', 255)),
-            immution_csv_safe(immution_bounded_header('REQUEST_URI', 2048)),
-            round((float)($data['score'] ?? 0), 2),
-            (int)($data['requests'] ?? 0),
-            (int)($data['errors_404'] ?? 0),
-            (int)($data['probes'] ?? 0),
-            immution_csv_safe(immution_bounded_header('HTTP_USER_AGENT', 512)),
-            immution_csv_safe(substr($reasonText, 0, 2000)),
-        ], ',', '"', '\\');
-        flock($handle, LOCK_UN);
+    } catch (Throwable $ignored) {
+        // Includes unavailable socket functions and warnings promoted to exceptions.
     }
-    fclose($handle);
+    immution_count_event($shm, true);
 }
 
 function immution_language(): string
@@ -283,6 +354,10 @@ function immution_show_block_page()
 </html>
     <?php
     exit;
+}
+
+if (PHP_SAPI === 'cli' && defined('IMMUTION_GATE_LIBRARY_ONLY') && IMMUTION_GATE_LIBRARY_ONLY === true) {
+    return;
 }
 
 $config = immution_config();

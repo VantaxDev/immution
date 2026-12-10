@@ -23,9 +23,11 @@ for script in scripts/*.sh; do bash -n "$script"; done
 
 printf '%s\n' '[4/6] PHP syntax'
 php -l src/gate.php
+php -l src/gate-log.php
 php -l config/gate-config.php.example
 php -l experimental/gate_optimized.php
 php -d display_errors=1 -d error_reporting=E_ALL tests/test_php_gate.php
+python3 tests/acceptance/gate_logging.py
 
 printf '%s\n' '[5/6] Configuration and fixture discovery'
 python3 src/immution.py \
@@ -35,7 +37,7 @@ python3 src/immution.py \
 
 printf '%s\n' '[6/6] systemd unit'
 if command -v systemd-analyze >/dev/null 2>&1; then
-    systemd-analyze verify packaging/immution.service
+    systemd-analyze verify packaging/immution.service packaging/immution-gate-log.service
 else
     printf '%s\n' 'SKIP: systemd-analyze is not installed'
 fi

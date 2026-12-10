@@ -45,6 +45,7 @@ class InstallerPrefix(unittest.TestCase):
         self.config = self.prefix/'etc/immution'
         self.ini = self.prefix/'etc/php/8.3/apache2/conf.d/99-immution.ini'
         self.service = self.prefix/'etc/systemd/system/immution.service'
+        self.log_service = self.prefix/'etc/systemd/system/immution-gate-log.service'
         self.rotate = self.prefix/'etc/logrotate.d/immution'
         for directory in (self.ini.parent, self.service.parent, self.rotate.parent,
                           self.prefix/'tmp', self.prefix/'site'):
@@ -115,6 +116,8 @@ class InstallerPrefix(unittest.TestCase):
     def install(self):
         self.success(self.run_script())
         self.assertTrue((self.app/'route_mutation.py').is_file())
+        self.assertTrue(self.log_service.is_file())
+        self.assertEqual((self.app/'gate-log.php').read_bytes(), (self.release/'src/gate-log.php').read_bytes())
         self.assertEqual((self.app/'gate.php').read_bytes(), (self.release/'src/gate.php').read_bytes())
         self.assertEqual(self.ini.read_text().count('auto_prepend_file = '), 1)
         self.assertIn(str(self.app/'gate.php'), self.ini.read_text())
@@ -127,7 +130,7 @@ class InstallerPrefix(unittest.TestCase):
         (self.prefix/'var/log/immution/events.csv').write_text('synthetic log preservation\n')
 
     def snapshot(self):
-        targets = (self.app, self.config, self.ini, self.service, self.rotate, self.site)
+        targets = (self.app, self.config, self.ini, self.service, self.log_service, self.rotate, self.site)
         return {str(p.relative_to(self.prefix)): files(p) if p.is_dir() else
                 (sha(p.read_bytes()), p.stat().st_mode & 0o777) if p.exists() else None for p in targets}
 
@@ -326,6 +329,7 @@ class InstallerPrefix(unittest.TestCase):
         self.assertFalse(self.app.exists())
         self.assertFalse(self.ini.exists())
         self.assertFalse(self.service.exists())
+        self.assertFalse(self.log_service.exists())
         self.assertEqual(files(self.config), before['etc/immution'])
         self.assertEqual(self.site.read_text(), '<?php echo "SYNTHETIC_SITE";\n')
         self.assertTrue((self.prefix/'var/log/immution/events.csv').is_file())
