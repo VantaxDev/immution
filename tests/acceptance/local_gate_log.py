@@ -22,9 +22,11 @@ class LocalGateLog:
         self.owns_segment = False
         linked = subprocess.check_output(['php', '-n', '-m']).decode().splitlines()
         self.php = ['php', '-n']
-        for module in ('ctype', 'sockets', 'shmop'):
+        # -n isolates the fixture from the host php.ini. PHP 7 distributions
+        # can ship JSON as a shared library, and PHP 7.0 requires the .so suffix.
+        for module in ('json', 'filter', 'hash', 'ctype', 'sockets', 'shmop'):
             if module not in linked:
-                self.php.extend(['-d', 'extension=' + module])
+                self.php.extend(['-d', 'extension=' + module + '.so'])
         self.php.extend(['-d', 'allow_url_fopen=0', '-d', 'open_basedir=' + str(directory)])
 
     def command(self, op):
