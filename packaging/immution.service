@@ -2,6 +2,7 @@
 Description=Immution Apache log analyzer
 Documentation=https://www.immution.com/
 After=apache2.service
+Wants=immution-gate-log.service
 
 [Service]
 Type=simple

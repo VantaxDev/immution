@@ -1,0 +1,21 @@
+[Unit]
+Description=Immution local gate CSV writer
+PartOf=immution.service
+Before=immution.service
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+ExecStart=/usr/bin/php /opt/immution/gate-log.php serve
+RuntimeDirectory=immution-gate-log
+RuntimeDirectoryMode=0750
+UMask=0027
+Restart=on-failure
+RestartSec=2s
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateDevices=true
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=

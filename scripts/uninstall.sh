@@ -53,7 +53,7 @@ trap - ERR HUP INT TERM
 rm -rf -- "$backup_dir"
 
 systemctl disable --now immution
-rm -f /etc/systemd/system/immution.service /etc/logrotate.d/immution
+rm -f /etc/systemd/system/immution.service /etc/systemd/system/immution-gate-log.service /etc/logrotate.d/immution
 rm -rf /opt/immution
 systemctl daemon-reload
 

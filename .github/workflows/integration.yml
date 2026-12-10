@@ -107,6 +107,7 @@ jobs:
             "http://$server_ip/immution-test.php")"
           test "$status" = 200 || fail "monitor mode returned HTTP $status instead of 200"
           grep -q ORIGIN_OK /tmp/immution-body || fail "monitor mode did not execute the application"
+          for _ in {1..30}; do sudo grep -q would_block /var/log/immution/events.csv 2>/dev/null && break; sleep 0.1; done
           sudo grep -q would_block /var/log/immution/events.csv \
             || fail "monitor mode did not log would_block"
 
@@ -143,6 +144,7 @@ jobs:
           ! grep -q ORIGIN_OK /tmp/immution-body || fail "block mode executed the application"
           grep -q 'Access temporarily limited' /tmp/immution-body \
             || fail "the 403 response did not contain Immution's block page"
+          for _ in {1..30}; do sudo grep -q ',blocked,' /var/log/immution/events.csv && break; sleep 0.1; done
           sudo grep -q ',blocked,' /var/log/immution/events.csv \
             || fail "block mode did not log blocked"
 

@@ -22,6 +22,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / 'experimental/dashboard'))
 import live
+from local_gate_log import LocalGateLog
 
 
 def digest(data):
@@ -39,8 +40,9 @@ class PhpMonitorPipeline(unittest.TestCase):
                           requests=12, errors_404=3, probes=1, reasons=['synthetic probe'])
             state.write_text(json.dumps(record))
             events = temp / 'events.csv'
+            log = LocalGateLog(temp)
             config = temp / 'config.php'
-            settings = dict(runtime_dir=str(runtime), log_file=str(events))
+            settings = dict(log.settings, runtime_dir=str(runtime), log_file=str(events))
             if explicit_mode:
                 settings['mode'] = 'monitor'
             payload = base64.b64encode(json.dumps(settings).encode()).decode('ascii')
@@ -66,9 +68,14 @@ class PhpMonitorPipeline(unittest.TestCase):
             inputs = (state, config, gate, runner, request, access)
             before = {p.name: p.read_bytes() for p in inputs}
             self.assertFalse(events.exists())
-            command = ['php', '-n', '-d', 'open_basedir=' + directory,
-                       '-d', 'allow_url_fopen=0', str(runner), str(gate), str(request)]
-            php = subprocess.run(command, capture_output=True, text=True, timeout=5)
+            log.init()
+            try:
+                log.start()
+                php = subprocess.run(log.php + [str(runner), str(gate), str(request)],
+                                     capture_output=True, text=True, timeout=5)
+                log.wait(written_total=1, known_dropped_total=0, unconfirmed=0)
+            finally:
+                log.close()
             self.assertEqual(php.returncode, 0, php.stderr)
             self.assertEqual(php.stderr, '')
             decision = json.loads(php.stdout)

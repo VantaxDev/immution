@@ -6,6 +6,7 @@ INSTALL_DIR="/opt/immution"
 CONFIG_DIR="/etc/immution"
 SERVICE_FILE="/etc/systemd/system/immution.service"
 LOGROTATE_FILE="/etc/logrotate.d/immution"
+LOG_SERVICE_FILE="/etc/systemd/system/immution-gate-log.service"
 
 usage() {
     printf '%s\n' \
@@ -51,10 +52,12 @@ required_files=(
     "$ROOT_DIR/src/immution.py"
     "$ROOT_DIR/src/route_mutation.py"
     "$ROOT_DIR/src/gate.php"
+    "$ROOT_DIR/src/gate-log.php"
     "$ROOT_DIR/tools/immutionctl.py"
     "$ROOT_DIR/config/daemon.json"
     "$ROOT_DIR/config/gate-config.php.example"
     "$ROOT_DIR/packaging/immution.service"
+    "$ROOT_DIR/packaging/immution-gate-log.service"
     "$ROOT_DIR/packaging/immution.logrotate"
 )
 for file in "${required_files[@]}"; do
@@ -85,7 +88,12 @@ if [[ ! "$php_version_id" =~ ^[0-9]+$ ]] || ((php_version_id < 70000)); then
         "${php_version_id:-unknown}" >&2
     exit 1
 fi
+if ! php -r 'exit(!PHP_ZTS && function_exists("socket_sendto") && function_exists("shmop_open") ? 0 : 1);'; then
+    printf 'Gate logging requires Linux NTS PHP with sockets and shmop; check the web SAPI too.\n' >&2
+    exit 1
+fi
 php -l "$ROOT_DIR/src/gate.php" >/dev/null
+php -l "$ROOT_DIR/src/gate-log.php" >/dev/null
 php -l "$ROOT_DIR/config/gate-config.php.example" >/dev/null
 
 if ! getent group www-data >/dev/null; then
@@ -140,7 +148,7 @@ created_ini=()
 # Snapshot overwritten configuration too. Rollback must restore the previous
 # prepend file before reloading Apache; otherwise every PHP request can fail.
 transaction_dir="$(mktemp -d /tmp/immution-install.XXXXXXXX)"
-restore_targets=("$CONFIG_DIR" "$SERVICE_FILE" "$LOGROTATE_FILE")
+restore_targets=("$CONFIG_DIR" "$SERVICE_FILE" "$LOG_SERVICE_FILE" "$LOGROTATE_FILE")
 for conf_dir in "${php_conf_dirs[@]}"; do
     restore_targets+=("$conf_dir/99-immution.ini")
 done
@@ -207,6 +215,7 @@ install -d -o root -g root -m 0755 "$INSTALL_DIR"
 install -o root -g root -m 0755 "$ROOT_DIR/src/immution.py" "$INSTALL_DIR/immution.py"
 install -o root -g root -m 0644 "$ROOT_DIR/src/route_mutation.py" "$INSTALL_DIR/route_mutation.py"
 install -o root -g root -m 0644 "$ROOT_DIR/src/gate.php" "$INSTALL_DIR/gate.php"
+install -o root -g root -m 0644 "$ROOT_DIR/src/gate-log.php" "$INSTALL_DIR/gate-log.php"
 install -o root -g root -m 0755 "$ROOT_DIR/tools/immutionctl.py" "$INSTALL_DIR/immutionctl.py"
 
 install -d -o root -g www-data -m 0750 "$CONFIG_DIR"
@@ -223,6 +232,7 @@ else
 fi
 
 install -o root -g root -m 0644 "$ROOT_DIR/packaging/immution.service" "$SERVICE_FILE"
+install -o root -g root -m 0644 "$ROOT_DIR/packaging/immution-gate-log.service" "$LOG_SERVICE_FILE"
 install -o root -g root -m 0644 "$ROOT_DIR/packaging/immution.logrotate" "$LOGROTATE_FILE"
 install -d -o immution -g www-data -m 0770 /var/log/immution
 
@@ -241,7 +251,7 @@ systemctl enable immution >/dev/null
 systemctl restart immution
 systemctl reload apache2
 
-if ! systemctl is-active --quiet immution; then
+if ! systemctl is-active --quiet immution || ! systemctl is-active --quiet immution-gate-log; then
     journalctl -u immution -n 30 --no-pager >&2 || true
     false
 fi

@@ -7,7 +7,9 @@ return [
     'enabled' => true,
     'runtime_dir' => '/run/immution',
     'log_enabled' => true,
-    'log_file' => '/var/log/immution/events.csv',
+    'log_file' => '/var/log/immution/events.csv', // opened only by the local consumer
+    'log_socket' => '/run/immution-gate-log/events.sock', // local tmpfs
+    'log_loss_key' => 0x494d4701, // one private counter per socket/PID namespace
 
     // REMOTE_ADDR is always used. Configure Apache mod_remoteip when the
     // server is behind a trusted proxy or CDN.
