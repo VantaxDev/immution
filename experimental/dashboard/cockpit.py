@@ -42,6 +42,13 @@ def render(reader, site, status, width, height, help_visible, baseline,
             add('| ' + fit(text, width-4).ljust(width-4) + ' |', style)
     # Always reserve the last row for quit. Tiny terminals cannot show details.
     if height < 10 or width < 32:
+        if help_visible:
+            # Keep the synthetic/read-only marker and quit available even here.
+            for text in (('DATI SINTETICI' if demo else marker), 'HELP',
+                         'v: vista', 'n/p: sito', 't: periodo', 'r: refresh',
+                         '?: chiudi'):
+                add(text)
+            return rows[:height-1] + [(fit('q quit ? help', width), 'section')]
         gate_view = view == 'gate'
         label = 'BLOCCHI' if gate_view else 'TRAFFICO'
         details = ('B %s | M %s' % (gate['blocked'], gate['would_block']), 'M: solo monitor') if gate_view else (
