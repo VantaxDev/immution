@@ -48,6 +48,19 @@ jobs:
             "python:${{ matrix.python-version }}-slim" \
             sh -c 'python -m unittest discover -s tests -v && python -m py_compile src/*.py tools/*.py'
 
+  dashboard-compatibility:
+    name: Dashboard Python ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.9", "3.10"]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: python -m unittest discover -s experimental/dashboard -v
+
   php-compatibility:
     name: PHP ${{ matrix.php-version }} gate
     runs-on: ubuntu-24.04

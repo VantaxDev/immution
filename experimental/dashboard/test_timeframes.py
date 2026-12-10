@@ -161,6 +161,50 @@ class RangeReaderTests(unittest.TestCase):
         consumed = reader.bytes_read
         reader.refresh(NOW); self.assertEqual(consumed, reader.bytes_read)
 
+    def test_numbered_delaycompress_rebuilds_once_within_budget(self):
+        rotated = Path(str(self.path) + '.1')
+        oldest = Path(str(self.path) + '.2.gz')
+        self.path.write_bytes(encoded([row(host='a.invalid')]))
+        reader = self.reader('last7'); reader.refresh(NOW)
+        old_file = next(iter(reader.files.values()))['raw']
+        self.path.rename(rotated)
+        self.path.write_bytes(encoded([row(host='b.invalid')]))
+        reader.refresh(NOW)
+        self.assertEqual(reader.summary()['counts'], {'blocked': 2})
+        with gzip.open(oldest, 'wb') as archive:
+            archive.write(rotated.read_bytes())
+        rotated.unlink()
+        self.path.rename(rotated)
+        self.path.write_bytes(encoded([row(host='c.invalid')]))
+        with patch.object(live, 'BUDGET', 64):
+            for _ in range(32):
+                before = reader.bytes_read
+                reader.refresh(NOW)
+                self.assertLessEqual(reader.bytes_read - before, 64)
+                if 'CATCHING UP: read budget reached' not in reader.warnings:
+                    break
+            else:
+                self.fail('bounded reader did not catch up')
+        self.assertTrue(old_file.closed)
+        self.assertEqual(reader.summary()['counts'], {'blocked': 3})
+        for host in ('a.invalid', 'b.invalid', 'c.invalid'):
+            self.assertEqual(reader.summary(host)['counts'], {'blocked': 1})
+        before = reader.bytes_read
+        reader.refresh(NOW)
+        self.assertEqual(reader.bytes_read, before)
+
+    def test_plain_and_compressed_overlap_count_once_even_on_startup(self):
+        rotated = Path(str(self.path) + '.1')
+        self.path.write_bytes(encoded([row()]))
+        rotated.write_bytes(encoded([row(action='would_block')]))
+        with gzip.open(str(rotated) + '.gz', 'wb') as archive:
+            archive.write(rotated.read_bytes())
+        reader = self.reader('last7'); reader.refresh(NOW)
+        expected = {'blocked': 1, 'would_block': 1}
+        self.assertEqual(reader.summary()['counts'], expected)
+        rotated.unlink(); reader.refresh(NOW)
+        self.assertEqual(reader.summary()['counts'], expected)
+
     def test_missing_active_and_empty_history_never_claim_complete(self):
         reader = self.reader('previous-week'); reader.refresh(NOW)
         text = dump_text(reader)

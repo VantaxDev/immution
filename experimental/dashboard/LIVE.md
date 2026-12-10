@@ -200,7 +200,11 @@ scan to manufacture completeness. Interactive refreshes catch up. In-memory
 summaries/top rankings are cached between refreshes; normal ticks read appended
 bytes, not all historical bytes again.
 
-Renamed inodes are retained; compression of consumed rotations is skipped.
+Simple renames retain the open inode. When a retained inode disappears (for
+example when numbered archives advance and are compressed), the gate view is
+rebuilt from the available files under the same per-refresh budget. A plain
+rotation and its temporary gzip twin count once. Counts may fall if a file is
+no longer retained; the view is evidence from available files, not a ledger.
 Copytruncate is racy and flagged; rapid truncate-and-regrow can evade detection.
 Bad gzip/DEFLATE produces READ ERROR without stopping healthy files. Partial
 records wait for newline; multiline/malformed records are skipped visibly.

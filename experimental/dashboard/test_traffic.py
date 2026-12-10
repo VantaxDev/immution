@@ -48,6 +48,13 @@ class TrafficTests(unittest.TestCase):
                 result[key] += value
         return result
 
+    def test_apache_compact_offsets_across_supported_python_versions(self):
+        for offset, utc in [('+0100', '2026-12-10T11:34:56+00:00'),
+                            ('-0330', '2026-12-10T16:04:56+00:00'),
+                            ('+0545', '2026-12-10T06:49:56+00:00')]:
+            with self.subTest(offset=offset):
+                self.assertEqual(traffic.timestamp('10/Dec/2026:12:34:56 ' + offset).isoformat(), utc)
+
     def test_raw_target_controls_do_not_create_browser_evidence(self):
         # urlsplit silently removes leading C0 controls; reject before parsing.
         for path in ('\x00/about', '\x01/about', '/ab\x01out', '/about\x7f'):

@@ -100,7 +100,7 @@ class Reader:
         self._summaries.clear()
         self.warnings = []
         remaining = BUDGET
-        found = set()
+        discovered = {}
         for source, base in enumerate(self.paths):
             if not base.exists():
                 self.warnings.append('MISSING active source ' + str(source + 1))
@@ -110,47 +110,68 @@ class Reader:
             rotations = (path for path in base.parent.glob(base.name + '.*')
                          if re.fullmatch(re.escape(base.name) + r'\.(?:\d+|\d{8})(?:\.gz)?', path.name))
             candidates = [base] + nsmallest(128, rotations)
+            regular = {}
             for path in candidates[:128]:
                 try:
                     st = path.stat()
                     if not stat.S_ISREG(st.st_mode):
                         self.warnings.append('NONREGULAR source ' + str(source + 1))
                         continue
-                    key = (source, st.st_dev, st.st_ino)
-                    found.add(key)
-                    state = self.files.get(key)
-                    if state is not None:
-                        state['path'] = str(path)
-                    if state and st.st_size < state['size']:
-                        # copytruncate: old data remains counted, new bytes are read from zero.
-                        state['file'].close()
-                        state['raw'].close()
-                        del self.files[key]
-                        state = None
-                        self.issues['copytruncate_coverage_uncertain'] += 1
-                    if state is None:
-                        if path.suffix == '.gz' and any(
-                                old['path'] == str(path)[:-3] for old in self.files.values()):
-                            # Compression of an inode already consumed; retain its descriptor.
-                            self.issues['rotation_compression_seen'] = 1
-                            continue
-                        if len(self.files) >= 128:
-                            self.warnings.append('file limit reached: INCOMPLETE')
-                            continue
-                        raw = open(path, 'rb', opener=regular_opener)
-                        try:
-                            f = gzip.GzipFile(fileobj=raw) if path.suffix == '.gz' else raw
-                        except BaseException:
-                            raw.close()
-                            raise
-                        state = {'file': f, 'raw': raw, 'size': st.st_size, 'buffer': b'', 'header': False, 'source': source, 'discard': False, 'path': str(path)}
-                        self.files[key] = state
-                    state['size'] = st.st_size
+                    regular[path] = st
                 except OSError:
                     self.warnings.append('UNREADABLE source ' + str(source + 1))
+            for path, st in regular.items():
+                if path.suffix == '.gz' and path.with_suffix('') in regular:
+                    # During compression both names can be visible; prefer the
+                    # complete plain input rather than a partially written gzip.
+                    continue
+                key = (source, st.st_dev, st.st_ino)
+                if key not in discovered and len(discovered) >= 128:
+                    self.warnings.append('file limit reached: INCOMPLETE')
+                    break
+                discovered.setdefault(key, (path, st))
             if len(candidates) > 128:
                 self.warnings.append('rotation limit reached: INCOMPLETE')
-        # Keep old descriptors through rename; same inode is never counted twice.
+
+        # A plain .1 may reappear as .2.gz after delaycompress. Names cannot
+        # identify identical contents across that transition. Rebuild only
+        # the gate cache, from retained sources and under the normal budget.
+        # Ordinary appends and renames preserving the inode stay incremental.
+        if self.files.keys() - discovered.keys():
+            self.close()
+            self.events.clear()
+            self.issues.clear()
+            self.issues['retained_sources_changed'] = 1
+            if any(path.suffix == '.gz' for path, st in discovered.values()):
+                self.issues['rotation_compression_seen'] = 1
+        for key, (path, st) in discovered.items():
+            source = key[0]
+            state = self.files.get(key)
+            if state and st.st_size < state['size']:
+                # copytruncate: old data remains counted, new bytes are read from zero.
+                state['file'].close()
+                state['raw'].close()
+                del self.files[key]
+                state = None
+                self.issues['copytruncate_coverage_uncertain'] += 1
+            if state is None:
+                try:
+                    raw = open(path, 'rb', opener=regular_opener)
+                    try:
+                        actual = os.fstat(raw.fileno())
+                        if (actual.st_dev, actual.st_ino) != key[1:]:
+                            raise OSError('source changed during discovery')
+                        f = gzip.GzipFile(fileobj=raw) if path.suffix == '.gz' else raw
+                    except BaseException:
+                        raw.close()
+                        raise
+                except OSError:
+                    self.warnings.append('UNREADABLE source ' + str(source + 1))
+                    continue
+                state = {'file': f, 'raw': raw, 'buffer': b'', 'header': False,
+                         'source': source, 'discard': False}
+                self.files[key] = state
+            state['size'] = st.st_size
         for key, state in list(self.files.items()):
             if remaining <= 0:
                 self.warnings.append('CATCHING UP: read budget reached')

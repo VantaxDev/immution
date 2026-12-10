@@ -65,7 +65,9 @@ def timestamp(value):
         # fromisoformat normalizes offsets such as +0060 to +0100. Apache
         # timestamps require valid HHMM fields, not repaired observations.
         raise ValueError('timestamp')
-    normalized = '%s-%02d-%sT%s:%s:%s%s' % (match[3], MONTHS[match[2]], match[1], match[4], match[5], match[6], match[7])
+    # Python 3.9/3.10 require the colon in an ISO UTC offset.
+    offset = match[7][:3] + ':' + match[7][3:]
+    normalized = '%s-%02d-%sT%s:%s:%s%s' % (match[3], MONTHS[match[2]], match[1], match[4], match[5], match[6], offset)
     return datetime.fromisoformat(normalized).astimezone(timezone.utc)
 
 
