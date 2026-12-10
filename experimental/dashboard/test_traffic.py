@@ -48,6 +48,134 @@ class TrafficTests(unittest.TestCase):
                 result[key] += value
         return result
 
+    def test_apache_compact_offsets_across_supported_python_versions(self):
+        for offset, utc in [('+0100', '2026-12-10T11:34:56+00:00'),
+                            ('-0330', '2026-12-10T16:04:56+00:00'),
+                            ('+0545', '2026-12-10T06:49:56+00:00')]:
+            with self.subTest(offset=offset):
+                self.assertEqual(traffic.timestamp('10/Dec/2026:12:34:56 ' + offset).isoformat(), utc)
+
+    def test_raw_target_controls_do_not_create_browser_evidence(self):
+        # urlsplit silently removes leading C0 controls; reject before parsing.
+        for path in ('\x00/about', '\x01/about', '/ab\x01out', '/about\x7f'):
+            with self.subTest(path=repr(path)):
+                self.reader.signature = None
+                self.refresh(row() + row(stamp='2026-11-06T10:00:54+00:00',
+                                         path=path, ref='https://' + SITE + '/'))
+                self.assertEqual(self.reader.issues[(SITE, 'unparseable')], 1)
+                self.assertEqual(self.totals()['browser_like'], 0)
+                self.assertEqual(sum(self.reader.summary()['records'].values()), 1)
+                self.assertIn('INCOMPLETE', '\n'.join(self.reader.report()))
+        # Percent-encoded controls are not literal malformed log characters.
+        self.refresh(visit().replace('/about?', '/about%01?'))
+        self.assertEqual(self.reader.issues[(SITE, 'unparseable')], 0)
+        self.assertEqual(self.totals()['browser_like'], 1)
+
+    def test_literal_referrer_controls_do_not_create_browser_evidence(self):
+        for ref in ('\x00https://' + SITE + '/',
+                    'https://exa\tmple.invalid/',
+                    'https://' + SITE + '/\x7f'):
+            with self.subTest(ref=repr(ref)):
+                self.reader.signature = None
+                self.refresh(row() + row(stamp='2026-11-06T10:00:54+00:00',
+                                         path='/about', ref=ref))
+                self.assertEqual(self.reader.issues[(SITE, 'unparseable')], 1)
+                self.assertEqual(self.totals()['browser_like'], 0)
+                self.assertEqual(sum(self.reader.summary()['records'].values()), 1)
+                self.assertIn('INCOMPLETE', '\n'.join(self.reader.report()))
+        # Encoded characters are legal URL data, not literal log controls.
+        self.refresh(visit().replace('https://' + SITE + '/', 'https://' + SITE + '/%01'))
+        self.assertEqual(self.reader.issues[(SITE, 'unparseable')], 0)
+        self.assertEqual(self.totals()['browser_like'], 1)
+
+    def test_invalid_referrer_ports_do_not_create_browser_evidence(self):
+        for port in ('abc', '-1', '65536', '443extra'):
+            with self.subTest(invalid=port):
+                self.reader = traffic.Traffic([(SITE, self.path)])
+                self.refresh(row() + row(stamp='2026-11-06T10:00:54+00:00',
+                                         path='/about', ref='https://' + SITE + ':' + port + '/'))
+                self.assertEqual(self.reader.issues[(SITE, 'unparseable')], 1)
+                self.assertEqual(self.totals()['browser_like'], 0)
+                self.assertEqual(sum(self.reader.summary()['records'].values()), 1)
+                self.assertIn('INCOMPLETE', '\n'.join(self.reader.report()))
+        # Valid explicit ports do not change the operator's hostname mapping.
+        for port in ('0', '443', '8443', '65535'):
+            with self.subTest(valid=port):
+                self.reader = traffic.Traffic([(SITE, self.path)])
+                self.refresh(row() + row(stamp='2026-11-06T10:00:54+00:00',
+                                         path='/about', ref='https://' + SITE + ':' + port + '/'))
+                self.assertFalse(self.reader.issues)
+                self.assertEqual(self.totals()['browser_like'], 1)
+
+    def test_literal_spaces_in_referrers_do_not_create_browser_evidence(self):
+        for ref in (' https://' + SITE + '/', 'https://' + SITE + '/with spaces',
+                    'https://' + SITE + '/?q=a b', 'https://' + SITE + '/ '):
+            with self.subTest(ref=repr(ref)):
+                self.reader = traffic.Traffic([(SITE, self.path)])
+                self.refresh(row() + row(stamp='2026-11-06T10:00:54+00:00',
+                                         path='/about', ref=ref))
+                self.assertEqual(self.reader.issues[(SITE, 'unparseable')], 1)
+                self.assertEqual(self.totals()['browser_like'], 0)
+                self.assertEqual(sum(self.reader.summary()['records'].values()), 1)
+                self.assertIn('INCOMPLETE', '\n'.join(self.reader.report()))
+        # Encoded spaces and the missing-referrer placeholder are unaffected.
+        self.reader = traffic.Traffic([(SITE, self.path)])
+        self.refresh(visit().replace('https://' + SITE + '/', 'https://' + SITE + '/with%20spaces'))
+        self.assertFalse(self.reader.issues)
+        self.assertEqual(self.totals()['browser_like'], 1)
+
+    def test_malformed_percent_escapes_do_not_create_browser_evidence(self):
+        for path in ('/about%', '/about%2', '/about%GG', '/about?q=%XZ'):
+            with self.subTest(path=path):
+                self.reader = traffic.Traffic([(SITE, self.path)])
+                self.refresh(row() + row(stamp='2026-11-06T10:00:54+00:00',
+                                         path=path, ref='https://' + SITE + '/'))
+                self.assertEqual(self.reader.issues[(SITE, 'unparseable')], 1)
+                self.assertEqual(self.totals()['browser_like'], 0)
+                self.assertEqual(sum(self.reader.summary()['records'].values()), 1)
+                self.assertIn('INCOMPLETE', '\n'.join(self.reader.report()))
+        for path in ('/about%25', '/caf%C3%A9', '/about?q=%2f', '/about%252G'):
+            with self.subTest(valid=path):
+                self.reader = traffic.Traffic([(SITE, self.path)])
+                self.refresh(row() + row(stamp='2026-11-06T10:00:54+00:00',
+                                         path=path, ref='https://' + SITE + '/'))
+                self.assertFalse(self.reader.issues)
+                self.assertEqual(self.totals()['browser_like'], 1)
+
+    def test_request_fragments_are_not_page_evidence(self):
+        for path in ('/about#section', '/about#', '/about?q=x#section'):
+            with self.subTest(path=path):
+                self.reader = traffic.Traffic([(SITE, self.path)])
+                self.refresh(row() + row(stamp='2026-11-06T10:00:54+00:00',
+                                         path=path, ref='https://' + SITE + '/'))
+                self.assertEqual(self.reader.issues[(SITE, 'unparseable')], 1)
+                self.assertEqual(self.totals()['browser_like'], 0)
+                self.assertEqual(sum(self.reader.summary()['records'].values()), 1)
+                self.assertIn('INCOMPLETE', '\n'.join(self.reader.report()))
+        # Encoded hashes are path/query data; fragments in referrers are legal.
+        for path in ('/about%23section', '/about?q=%23section'):
+            self.reader = traffic.Traffic([(SITE, self.path)])
+            self.refresh(row() + row(stamp='2026-11-06T10:00:54+00:00',
+                                     path=path, ref='https://' + SITE + '/#section'))
+            self.assertFalse(self.reader.issues)
+            self.assertEqual(self.totals()['browser_like'], 1)
+
+    def test_technical_endpoint_boundaries_preserve_real_pages(self):
+        for path, expected in (('/healthcare', 1), ('/metrics-guide', 1),
+                               ('/apiary', 1), ('/api', 0), ('/api/data', 0),
+                               ('/health', 0), ('/health/ready', 0),
+                               ('/metrics', 0), ('/metrics/detail', 0)):
+            with self.subTest(path=path):
+                self.reader = traffic.Traffic([(SITE, self.path)])
+                self.refresh(row() + row(stamp='2026-11-06T10:00:54+00:00',
+                                         path=path, ref='https://' + SITE + '/'))
+                self.assertEqual(self.totals()['browser_like'], expected)
+                self.assertEqual(self.totals()['ambiguous'], 1 - expected)
+                self.assertEqual(sum(self.reader.summary()['records'].values()), 2)
+                self.assertEqual(sum(self.totals().values()), 1)
+                self.assertFalse(self.reader.issues)
+                self.assertIn('coverage UNKNOWN', '\n'.join(self.reader.report()))
+
     def test_explicit_opt_in_default_unavailable_not_gate_subtraction(self):
         r = live.Reader([])
         self.addCleanup(r.close)
@@ -165,6 +293,107 @@ class TrafficTests(unittest.TestCase):
         self.assertEqual(self.totals()['browser_like'], 1)
         self.assertEqual(sum(self.reader.summary()['records'].values()), 2)
 
+    def test_invalid_offset_minutes_are_not_normalized_into_observations(self):
+        valid = visit()
+        invalid = ''.join(visit().replace(' +0000]', ' ' + offset + ']')
+                          for offset in ('+0060', '-0060', '+1261', '+2400'))
+        self.refresh(valid + invalid)
+        self.assertEqual(sum(self.reader.summary()['records'].values()), 2)
+        self.assertEqual(self.totals()['browser_like'], 1)
+        self.assertEqual(self.reader.issues[(SITE, 'unparseable')], 8)
+        self.assertIn('INCOMPLETE', '\n'.join(self.reader.report()))
+        # Non-hour offsets remain valid and denote the correct UTC instant.
+        self.assertEqual(traffic.timestamp('06/Nov/2026:10:00:00 +0545'),
+                         datetime.fromisoformat('2026-11-06T04:15:00+00:00'))
+        self.assertEqual(traffic.timestamp('06/Nov/2026:10:00:00 -0330'),
+                         datetime.fromisoformat('2026-11-06T13:30:00+00:00'))
+
+    def test_source_spec_validates_each_dns_label(self):
+        for site in ('example..invalid', 'example.-bad.invalid',
+                     'example.bad-.invalid', 'a' * 64 + '.invalid'):
+            with self.subTest(site=site), self.assertRaises(ValueError):
+                traffic.source_spec(site + '=/synthetic/unused')
+        for site in ('EXAMPLE.INVALID', 'a' * 63 + '.invalid',
+                     'my-site.example.invalid', 'localhost'):
+            with self.subTest(site=site):
+                self.assertEqual(traffic.source_spec(site + '=/synthetic/unused')[0],
+                                 site.lower())
+
+    def test_transient_read_failure_retries_after_cooldown_without_metadata_change(self):
+        self.path.write_text(visit())
+        before = self.path.stat()
+        with patch.object(traffic, 'monotonic', return_value=100, create=True), \
+                patch.object(traffic, 'regular_open', side_effect=PermissionError('private-sentinel')):
+            self.refresh()
+        self.assertEqual(self.reader.issues[(SITE, 'read_error')], 1)
+        self.assertIn('INCOMPLETE', '\n'.join(self.reader.report()))
+        self.assertIn('STIMA BROWSER: N/D', '\n'.join(self.reader.report()))
+        with patch.object(traffic, 'monotonic', return_value=110, create=True), \
+                patch.object(traffic, 'regular_open') as opener:
+            self.refresh()
+            opener.assert_not_called()  # no retry storm on rapid refreshes
+        with patch.object(traffic, 'monotonic', return_value=131, create=True):
+            self.refresh()
+        self.assertEqual(self.totals()['browser_like'], 1)
+        self.assertEqual(self.reader.overview()['requests'], 2)
+        self.assertNotIn((SITE, 'read_error'), self.reader.issues)
+        self.assertNotIn('INCOMPLETE', '\n'.join(self.reader.report()))
+        after = self.path.stat()
+        self.assertEqual((before.st_size, before.st_mtime_ns, before.st_ctime_ns),
+                         (after.st_size, after.st_mtime_ns, after.st_ctime_ns))
+        with patch.object(traffic, 'monotonic', return_value=200, create=True), \
+                patch.object(traffic, 'regular_open') as opener:
+            self.refresh()
+            opener.assert_not_called()  # recovered success remains cached
+        self.assertNotIn('private-sentinel', '\n'.join(self.reader.report()))
+
+    def test_permission_change_invalidates_cached_source_observations(self):
+        self.refresh(visit())
+        self.assertEqual(self.totals()['browser_like'], 1)
+        original_mode = self.path.stat().st_mode & 0o777
+        self.path.chmod(0)
+        # Permission failure is injected so this also exercises root-run CI.
+        with patch.object(traffic, 'regular_open', side_effect=PermissionError('synthetic')):
+            self.refresh()
+        self.assertEqual(self.reader.overview()['requests'], 0)
+        self.assertEqual(self.reader.issues[(SITE, 'read_error')], 1)
+        report = '\n'.join(self.reader.report())
+        self.assertIn('INCOMPLETE', report)
+        self.assertIn('STIMA BROWSER: N/D', report)
+        self.assertNotIn(str(self.path), report)
+        self.path.chmod(original_mode)
+        self.refresh()
+        self.assertEqual(self.totals()['browser_like'], 1)
+        self.assertNotIn((SITE, 'read_error'), self.reader.issues)
+
+    def test_card_empty_source_health_is_visible_without_private_paths(self):
+        self.refresh()
+        card = '\n'.join(self.reader.card())
+        self.assertIn('N/D', card)
+        self.assertIn('UNKNOWN/INCOMPLETE', card)
+        self.assertNotIn(str(self.path), card)
+        self.refresh('')
+        card = '\n'.join(self.reader.card())
+        self.assertIn('UNKNOWN', card)
+        self.assertNotIn('INCOMPLETE', card)
+        self.assertIn('N/D', card)
+        self.refresh('private invalid record\n')
+        card = '\n'.join(self.reader.card())
+        self.assertIn('UNKNOWN/INCOMPLETE', card)
+        self.assertNotIn('private invalid record', card)
+
+    def test_card_multisite_surfaces_partial_source_health(self):
+        self.reader = traffic.Traffic([(SITE, self.path),
+                                       ('other.invalid', self.path.parent / 'absent.log')])
+        self.refresh(visit())
+        card = '\n'.join(self.reader.card())
+        self.assertIn('2 siti', card)
+        self.assertIn('UNKNOWN/INCOMPLETE', card)
+        self.assertIn('--once', card)
+        self.assertNotIn(str(self.path.parent), card)
+        self.assertNotIn('INCOMPLETE', '\n'.join(self.reader.card(SITE)))
+        self.assertIn('INCOMPLETE', '\n'.join(self.reader.card('other.invalid')))
+
     def test_missing_empty_and_invalid_not_false_zero(self):
         self.refresh()
         self.assertIn('STIMA BROWSER: N/D', '\n'.join(self.reader.report()))
@@ -182,6 +411,26 @@ class TrafficTests(unittest.TestCase):
         report = '\n'.join(self.reader.report())
         self.assertIn('source_shrank=1', report)
         self.assertIn('STIMA BROWSER: N/D', report)
+
+    def test_rotation_budget_prefers_recent_numeric_order(self):
+        self.path.write_text('')
+        recent = row(ip='192.0.2.2')
+        Path(str(self.path)+'.2').write_text(recent)
+        Path(str(self.path)+'.10').write_text(row(ip='192.0.2.10', ua='curl/8'))
+        with patch.object(traffic, 'BUDGET', len(recent.encode())):
+            self.refresh()
+        self.assertEqual(self.totals()['ambiguous'], 1)
+        self.assertEqual(self.totals()['declared_bot'], 0)
+        self.assertIn('read_budget', '\n'.join(self.reader.report()))
+
+    def test_file_cap_selects_recent_rotations_not_directory_iteration_order(self):
+        self.path.write_text('')
+        for number in reversed(range(1, 41)):
+            Path(str(self.path)+'.'+str(number)).write_text('')
+        files, _, issues = self.reader.discover()
+        self.assertEqual([p.name for _, p in files],
+                         [self.path.name] + [self.path.name+'.'+str(n) for n in range(1, 32)])
+        self.assertTrue(issues[(SITE, 'file_limit')])
 
     def test_rotations_gzip_corruption_duplicate_and_unreadable(self):
         self.path.write_text(visit())
@@ -291,4 +540,4 @@ class TrafficTests(unittest.TestCase):
             self.assertLessEqual(len(panel), height)
             self.assertTrue(all(len(line) <= width for line, _ in panel))
         panel = live.panel_rows(r, SITE, 'synthetic', 79, height=24)
-        self.assertIn('STIMA BROWSER 1 osservate', '\n'.join(line for line, _ in panel))
+        self.assertIn('BROWSER 1 STIMA', '\n'.join(line for line, _ in panel))

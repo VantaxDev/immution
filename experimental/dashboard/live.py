@@ -15,6 +15,7 @@ import time
 import zlib
 from datetime import datetime, timezone
 from collections import Counter, defaultdict
+from heapq import nsmallest
 from timeframes import ROME, PRESETS, calendar_date, resolve_window
 from traffic import Traffic, source_spec
 from presentation import safe, savings_rows, panel_rows, dump_text, lines
@@ -99,54 +100,78 @@ class Reader:
         self._summaries.clear()
         self.warnings = []
         remaining = BUDGET
-        found = set()
+        discovered = {}
         for source, base in enumerate(self.paths):
             if not base.exists():
                 self.warnings.append('MISSING active source ' + str(source + 1))
-            candidates = [base] + sorted(base.parent.glob(base.name + '.*'))
+            # Filter before the cap: backup/temporary lookalikes must not hide
+            # valid rotations or falsely report a rotation limit. Keep at most
+            # 128 matches (one overflow sentinel) without sorting the directory.
+            rotations = (path for path in base.parent.glob(base.name + '.*')
+                         if re.fullmatch(re.escape(base.name) + r'\.(?:\d+|\d{8})(?:\.gz)?', path.name))
+            candidates = [base] + nsmallest(128, rotations)
+            regular = {}
             for path in candidates[:128]:
-                if path != base and not re.fullmatch(re.escape(base.name) + r'\.(?:\d+|\d{8})(?:\.gz)?', path.name):
-                    continue
                 try:
                     st = path.stat()
                     if not stat.S_ISREG(st.st_mode):
                         self.warnings.append('NONREGULAR source ' + str(source + 1))
                         continue
-                    key = (source, st.st_dev, st.st_ino)
-                    found.add(key)
-                    state = self.files.get(key)
-                    if state is not None:
-                        state['path'] = str(path)
-                    if state and st.st_size < state['size']:
-                        # copytruncate: old data remains counted, new bytes are read from zero.
-                        state['file'].close()
-                        state['raw'].close()
-                        del self.files[key]
-                        state = None
-                        self.issues['copytruncate_coverage_uncertain'] += 1
-                    if state is None:
-                        if path.suffix == '.gz' and any(
-                                old['path'] == str(path)[:-3] for old in self.files.values()):
-                            # Compression of an inode already consumed; retain its descriptor.
-                            self.issues['rotation_compression_seen'] = 1
-                            continue
-                        if len(self.files) >= 128:
-                            self.warnings.append('file limit reached: INCOMPLETE')
-                            continue
-                        raw = open(path, 'rb', opener=regular_opener)
-                        try:
-                            f = gzip.GzipFile(fileobj=raw) if path.suffix == '.gz' else raw
-                        except BaseException:
-                            raw.close()
-                            raise
-                        state = {'file': f, 'raw': raw, 'size': st.st_size, 'buffer': b'', 'header': False, 'source': source, 'discard': False, 'path': str(path)}
-                        self.files[key] = state
-                    state['size'] = st.st_size
+                    regular[path] = st
                 except OSError:
                     self.warnings.append('UNREADABLE source ' + str(source + 1))
+            for path, st in regular.items():
+                if path.suffix == '.gz' and path.with_suffix('') in regular:
+                    # During compression both names can be visible; prefer the
+                    # complete plain input rather than a partially written gzip.
+                    continue
+                key = (source, st.st_dev, st.st_ino)
+                if key not in discovered and len(discovered) >= 128:
+                    self.warnings.append('file limit reached: INCOMPLETE')
+                    break
+                discovered.setdefault(key, (path, st))
             if len(candidates) > 128:
                 self.warnings.append('rotation limit reached: INCOMPLETE')
-        # Keep old descriptors through rename; same inode is never counted twice.
+
+        # A plain .1 may reappear as .2.gz after delaycompress. Names cannot
+        # identify identical contents across that transition. Rebuild only
+        # the gate cache, from retained sources and under the normal budget.
+        # Ordinary appends and renames preserving the inode stay incremental.
+        if self.files.keys() - discovered.keys():
+            self.close()
+            self.events.clear()
+            self.issues.clear()
+            self.issues['retained_sources_changed'] = 1
+            if any(path.suffix == '.gz' for path, st in discovered.values()):
+                self.issues['rotation_compression_seen'] = 1
+        for key, (path, st) in discovered.items():
+            source = key[0]
+            state = self.files.get(key)
+            if state and st.st_size < state['size']:
+                # copytruncate: old data remains counted, new bytes are read from zero.
+                state['file'].close()
+                state['raw'].close()
+                del self.files[key]
+                state = None
+                self.issues['copytruncate_coverage_uncertain'] += 1
+            if state is None:
+                try:
+                    raw = open(path, 'rb', opener=regular_opener)
+                    try:
+                        actual = os.fstat(raw.fileno())
+                        if (actual.st_dev, actual.st_ino) != key[1:]:
+                            raise OSError('source changed during discovery')
+                        f = gzip.GzipFile(fileobj=raw) if path.suffix == '.gz' else raw
+                    except BaseException:
+                        raw.close()
+                        raise
+                except OSError:
+                    self.warnings.append('UNREADABLE source ' + str(source + 1))
+                    continue
+                state = {'file': f, 'raw': raw, 'buffer': b'', 'header': False,
+                         'source': source, 'discard': False}
+                self.files[key] = state
+            state['size'] = st.st_size
         for key, state in list(self.files.items()):
             if remaining <= 0:
                 self.warnings.append('CATCHING UP: read budget reached')
@@ -199,8 +224,13 @@ class Reader:
             if r['action'] not in ('blocked', 'would_block'):
                 self.issues['unknown_action'] += 1
                 return
-            ip = str(ipaddress.ip_address(r['ip']))
-            token = hashlib.blake2b(ip.encode(), key=self.salt, digest_size=16).digest()
+            ip = ipaddress.ip_address(r['ip'])
+            # IPv4-mapped IPv6 is an alias of the IPv4 endpoint. Normalize
+            # before hashing so mixed log spellings do not inflate uniques.
+            # Native, compatible and NAT64 IPv6 remain distinct addresses.
+            if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+                ip = ip.ipv4_mapped
+            token = hashlib.blake2b(str(ip).encode(), key=self.salt, digest_size=16).digest()
             test = (r['host'].lower() == 'immution-selftest.invalid' and
                     r['request_uri'] == '/immution-block-activation-selftest' and
                     r['user_agent'] == 'Immution activation self-test')
@@ -286,16 +316,19 @@ def screen_main(screen, curses, reader, args):
     except curses.error:
         pass
     site, show_help = args.site, False
+    view = getattr(args, 'view', 'auto')
+    if view not in ('gate', 'traffic'):
+        view = 'traffic' if reader.traffic.sources else 'gate'
     due, status = 0, 'unknown'
     while True:
         if time.monotonic() >= due:
             reader.refresh()
-            status = health()
+            status = 'DEMO - no service probes' if getattr(reader, 'demo', False) else health()
             due = time.monotonic() + args.interval
         h, w = screen.getmaxyx()
         width = max(1, w - 1)
         rows = panel_rows(reader, site, status, width, show_help,
-                          args.baseline_bytes, args.block_bytes, height=h, top_n=args.top)
+                          args.baseline_bytes, args.block_bytes, height=h, top_n=args.top, view=view)
         styles = {'normal': base, 'title': base | curses.A_BOLD,
                   'section': base | curses.A_BOLD | curses.A_UNDERLINE,
                   'selected': base | curses.A_BOLD, 'metric': base | curses.A_BOLD,
@@ -319,6 +352,8 @@ def screen_main(screen, curses, reader, args):
             site = 'all'
         elif key == ord('?'):
             show_help = not show_help
+        elif key == ord('v'):
+            view = 'gate' if view == 'traffic' else 'traffic'
         elif key in tuple(map(ord, '1234t')):
             if key == ord('t'):
                 index = (PRESETS.index(reader.timeframe) + 1) % len(PRESETS) if reader.timeframe in PRESETS else 0
@@ -340,6 +375,9 @@ def save_export(path, text):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--once',action='store_true')
+    p.add_argument('--demo', action='store_true', help='DATI SINTETICI only; no production sources or service probes')
+    p.add_argument('--view', choices=('auto', 'traffic', 'gate'), default='auto',
+                   help='interactive initial view: traffic when access logs are mapped, otherwise gate; v toggles')
     p.add_argument('--interval',type=float,default=5,help='refresh seconds (2..3600)')
     p.add_argument('--site',default='all',help='untrusted claimed Host, not a verified vhost')
     p.add_argument('--log',action='append',help='CSV source; repeat (default global and prioris)')
@@ -353,6 +391,11 @@ def main(argv=None):
     p.add_argument('--baseline-bytes', type=int, help='explicit estimated average unblocked response bytes')
     p.add_argument('--block-bytes', type=int, help='explicit known average block response bytes')
     a = p.parse_args(argv)
+    if a.demo:
+        if a.log or a.access_log or a.export or a.start or a.end or a.timeframe or a.site != 'all' or a.baseline_bytes is not None or a.block_bytes is not None:
+            p.error('--demo cannot be combined with live sources, exports, filters or byte assumptions')
+        from demo_traffic import main as demo_main
+        return demo_main((['--once'] if a.once else []) + ['--view', a.view])
     if (a.baseline_bytes is None) != (a.block_bytes is None):
         p.error('provide both --baseline-bytes and --block-bytes, or neither')
     if any(v is not None and not 0 <= v <= 10**15 for v in (a.baseline_bytes, a.block_bytes)):

@@ -1,12 +1,49 @@
 """Bounded terminal overview and deterministic, privacy-preserving text dumps."""
 from collections import Counter
-from datetime import timezone
+from datetime import timedelta, timezone
 from decimal import Decimal, localcontext
 from heapq import nsmallest
 
 
 def safe(value):
     return ''.join(c if 32 <= ord(c) < 127 else '?' for c in str(value))
+
+
+def bar_chart(entries, width, unit):
+    """One linear integer scale for the whole chart; '+' is a partial cell.
+
+    None is unavailable, zero is an observed zero. Values always accompany bars.
+    Only the presentation is bounded; never change the underlying aggregates.
+    """
+    entries = list(entries)
+    width = max(1, width)
+    label_width = min(24, max((len(safe(label)) for label, _ in entries), default=1))
+    digits = max((len(str(value)) for _, value in entries if value is not None), default=3)
+    digits = max(3, digits)
+    label_width = max(1, min(label_width, width - digits - 6))
+    cells = max(0, min(28, width - label_width - digits - 5))
+    maximum = max((value for _, value in entries if value is not None), default=0)
+    step = max(1, (maximum + max(1, cells) - 1) // max(1, cells))
+    result = [('%s | #=%s | +=meno di # | -=vuoto | N/D=no dati' % (unit, step))[:width]]
+    for label, value in entries:
+        label = safe(label)
+        if len(label) > label_width:
+            label = label[:max(0, label_width - 1)] + '~'
+        number = 'N/D' if value is None else str(value)
+        bar = ''
+        if cells and value is not None:
+            full, remainder = divmod(value, step)
+            fill = '#' * full + ('+' if remainder else '')
+            bar = ' |' + fill.ljust(cells, '-') + '|'
+        result.append(('%-*s %*s%s' % (label_width, label, digits, number, bar))[:width])
+    return result
+
+
+def traffic_categories(overview):
+    c = overview['counts']
+    return [(label, c[key] if overview['requests'] else None) for label, key in
+            (('Browser', 'browser_like'), ('Ambigue', 'ambiguous'),
+             ('Bot/tool UA', 'declared_bot'), ('Scanner', 'scanner'), ('Interne', 'internal'))]
 
 
 DIGITS = {
@@ -53,14 +90,15 @@ def top_hosts(summary, limit, site='all'):
 def history_note(reader):
     days = (reader.window.end.date() - reader.window.start.date()).days
     seen = len(reader.summary()['dates'])
-    return 'History UNKNOWN: event evidence %s/%s dates (idle OR gaps on others)' % (seen, days)
+    return ('History UNKNOWN: event evidence %s/%s dates (idle OR gaps on others); '
+            'source-wide: all claimed Hosts, including selftests') % (seen, days)
 
 
 def dump_text(reader, site='all', status='unknown', top_n=5, baseline=None, block_bytes=None):
     s = reader.summary(site)
     c, u = s['counts'], s['unique']
     ranked, other, other_hosts = top_hosts(s, top_n, site)
-    rows = ['IMMUTION | LIVE LOGS | READ ONLY',
+    rows = [('IMMUTION | DEMO / SYNTHETIC | DATI SINTETICI | READ ONLY' if getattr(reader, 'demo', False) else 'IMMUTION | LIVE LOGS | READ ONLY'),
             'Generated: ' + reader.cutoff.astimezone(timezone.utc).isoformat(),
             'Timeframe: ' + reader.window.name + ' | timezone: Europe/Rome',
             'Range [start, end): [%s, %s)' % (reader.window.start.isoformat(), reader.window.end.isoformat()),
@@ -70,8 +108,16 @@ def dump_text(reader, site='all', status='unknown', top_n=5, baseline=None, bloc
             'TOTAL WOULD_BLOCK %d | unique IPs %d (allowed, not blocked)' % (c['would_block'], u.get('would_block', 0)),
             'IPs are not bots; distinct counts overlap. No IPs/queries displayed.']
     if getattr(reader, 'traffic', None):
+        overview = reader.traffic.overview(site)
+        rows += ['GRUPPI OSSERVATI (non persone)',
+                 'Richieste HTTP %s (unita separata, non sulla scala gruppi)' %
+                 (overview['requests'] if overview['requests'] else 'N/D')]
+        rows += bar_chart(traffic_categories(overview), 79, 'gruppi')
         rows += reader.traffic.report(site)
     rows += savings_rows(c['blocked'], 0, baseline, block_bytes)
+    rows += ['BLOCCHI / CLAIMED HOST (untrusted; scala solo B, non M o gruppi)']
+    rows += bar_chart([(host, counts['blocked']) for host, counts in ranked] +
+                      [('Other', other['blocked'])], 79, 'B records')
     rows += ['TOP %s CLAIMED HOST (untrusted; ranked by blocked records, ties by name)' % top_n,
              'CLAIMED HOST | BLOCKED | WOULD_BLOCK']
     rows += ['%s | %d | %d' % (host, counts['blocked'], counts['would_block']) for host, counts in ranked]
@@ -82,6 +128,7 @@ def dump_text(reader, site='all', status='unknown', top_n=5, baseline=None, bloc
              'SELFTEST markers excluded: blocked=%d would_block=%d (spoofable)' %
              (s['tests']['blocked'], s['tests']['would_block']),
              'Future records excluded as of generation: %d' % s['future'],
+             'Future record scope: source-wide, all claimed Hosts (including selftests).',
              'Coverage: UNKNOWN; available events.csv rotations only, not all HTTP traffic.',
              history_note(reader),
              'Retention, logging continuity and gate/follower freshness cannot be proven.',
@@ -102,91 +149,8 @@ def lines(reader, site, status, help_visible=False):
 
 
 def panel_rows(reader, site, status, width, help_visible=False, baseline=None,
-               block_bytes=None, height=24, top_n=5):
-    """One viewport, never a scrollable document. Hidden hosts go into OTHER."""
-    width, height = max(1, width), max(0, height)
-    if height == 0:
-        return []
-    s = reader.summary(site)
-    c, u = s['counts'], s['unique']
-    warnings = len(set(reader.warnings))
-    problems = sum(v for k, v in reader.issues.items()
-                   if k not in ('outside_range', 'rotation_compression_seen'))
-    rows = []
-    def add(text, style='normal'):
-        text = safe(text)
-        rows.append((text if len(text) <= width else text[:max(0, width - 1)] + '~', style))
-    legend = 'q quit 1 today 2 yest 3 last7 4 prev-week t cycle ? help r refresh'
-    if height < 18 or width < 58:
-        add('IMMUTION | ' + reader.window.name + (' | ' + site if site != 'all' else ''), 'title')
-        add(savings_rows(c['blocked'], 0, baseline, block_bytes)[0], 'metric')
-        add('B %s | M %s (allowed)' % (c['blocked'], c['would_block']), 'metric')
-        if getattr(reader, 'traffic', None) and height >= 10:
-            add(reader.traffic.card(site)[0], 'section')
-        add('[%s,' % reader.window.start.date())
-        add(' %s) Europe/Rome' % reader.window.end.date())
-        add('UNKNOWN | warnings %s issues %s' % (warnings, problems), 'section')
-        if height >= 10:
-            add('Scope: ' + site + ' [untrusted]')
-        if help_visible:
-            for line in ('HELP: 1/2/3/4 or t range', 'n/p Host; 0 all; r refresh', '--once / --export for detail'):
-                add(line)
-        else:
-            slots = max(0, min(top_n, height - len(rows) - 2))
-            ranked, other, _ = top_hosts(s, slots, site)
-            for host, values in ranked:
-                add('%s B=%s M=%s' % (host, values['blocked'], values['would_block']))
-            add('Other B=%s M=%s' % (other['blocked'], other['would_block']))
-        footer = 'q quit t range ? help'
-    else:
-        add('IMMUTION / READ ONLY | ' + reader.window.name, 'title')
-        add('[%s, %s) Europe/Rome' % (reader.window.start.date(), reader.window.end.date()))
-        add('As of %s | end exclusive' % reader.cutoff.astimezone(reader.window.start.tzinfo).isoformat(timespec='seconds'), 'dim')
-        add('Scope: ' + site + ' [claimed Host; UNTRUSTED]')
-        # Three ASCII rows only if both width and actual remaining height allow.
-        traffic_rows = len(reader.traffic.card(site)) if getattr(reader, 'traffic', None) else 0
-        big_width = width if height >= 20 + top_n + traffic_rows and not help_visible else 0
-        for text in savings_rows(c['blocked'], big_width, baseline, block_bytes):
-            add(text, 'metric')
-        add('TOTAL BLOCKED %s | unique IPs %s' % (c['blocked'], u.get('blocked', 0)), 'metric')
-        add('TOTAL MONITOR %s | unique IPs %s (allowed; not blocked)' % (c['would_block'], u.get('would_block', 0)), 'metric')
-        if getattr(reader, 'traffic', None):
-            for index, text in enumerate(reader.traffic.card(site)):
-                add(text, 'section' if index == 0 else 'dim')
-        if help_visible:
-            add('HELP / READ ONLY', 'section')
-            for text in ('1 today; 2 yesterday; 3 last7 incl today; 4 previous calendar week',
-                         't cycles ranges; CLI --start DATE --end DATE for custom [start,end)',
-                         'n/p or Tab: Host filter; 0: all; r: bounded refresh; q: quit',
-                         'No scrolling: hidden Hosts aggregated in Other; --top N sets limit',
-                         '--once or --export FILE: full sanitized dump, exclusive file create'):
-                add(text)
-        else:
-            # Fixed rows after this block: Other + selftest + history + warnings
-            # + issues + health + footer. Reserve a header and at least one row.
-            slots = max(0, min(top_n, height - len(rows) - 9))
-            ranked, other, other_hosts = top_hosts(s, slots, site)
-            add('TOP CLAIMED HOST / UNTRUSTED (blocked records, not protected sites)', 'section')
-            add('%-*s %8s %8s' % (max(8, width - 20), 'NAME (~ shortened)', 'BLOCKED', 'MONITOR'), 'dim')
-            for host, values in ranked:
-                name_width = max(8, width - 20)
-                name = host if len(host) <= name_width else host[:name_width - 1] + '~'
-                add('%s%-*s %8d %8d' % ('> ' if site == host else '  ', name_width - 2,
-                    name, values['blocked'], values['would_block']), 'selected' if site == host else 'normal')
-            if not ranked:
-                add('(no blocked Host rows; empty OR unavailable history)')
-            add('OTHER %s hosts incl hidden/monitor-only: B %s | M %s' %
-                (other_hosts, other['blocked'], other['would_block']))
-        add('Selftest excluded B=%s M=%s (spoofable) | IPs != bots' %
-            (s['tests']['blocked'], s['tests']['would_block']), 'dim')
-        add(history_note(reader), 'dim')
-        add('Warnings (%s): %s' % (warnings, '; '.join(sorted(set(reader.warnings))) or 'none'), 'section' if warnings else 'dim')
-        add('Issues %s | future excluded %s | details: --once / --export' % (problems, s['future']), 'dim')
-        add('Services: ' + status + ' | gate freshness UNKNOWN', 'dim')
-        footer = legend
-    # Keep a dedicated quit/control row even at 1x1. No off-screen body exists.
-    rows = rows[:max(0, height - 1)]
-    if width < 58:
-        footer = 'q quit t range ? help'
-    text = safe(footer)[:width]
-    return rows + [(text, 'section')]
+               block_bytes=None, height=24, top_n=5, view='auto'):
+    """ASCII cockpit; collectors and the full export remain independent."""
+    from cockpit import render
+    return render(reader, site, status, width, height, help_visible,
+                  baseline, block_bytes, top_n, view)
