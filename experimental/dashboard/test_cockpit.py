@@ -32,6 +32,42 @@ class Cockpit(unittest.TestCase):
             finally:
                 r.close()
 
+    def test_short_compact_help(self):
+        with tempfile.TemporaryDirectory() as root:
+            r = make_reader(Path(root))
+            try:
+                r.warnings.append('synthetic missing source')
+                for width in (32, 39, 79):
+                    for height in (10, 11, 12):
+                        for view in ('traffic', 'gate'):
+                            with self.subTest(width=width, height=height, view=view):
+                                rows = panel_rows(r, 'all', 'DEMO', width, True, height=height, view=view)
+                                text = '\n'.join(t for t, _ in rows)
+                                for label in ('DATI SINTETICI', 'INCOMPLETE', 'HELP', 'v: vista', 'q quit'):
+                                    self.assertIn(label, text)
+                                self.assertLessEqual(len(rows), height)
+                                self.assertTrue(all(len(t) <= width and t.isascii() for t, _ in rows))
+            finally:
+                r.close()
+
+    def test_tiny_help_is_visible_and_bounded(self):
+        with tempfile.TemporaryDirectory() as root:
+            r = make_reader(Path(root))
+            try:
+                for width, height in ((19, 6), (24, 8), (31, 12), (39, 8)):
+                    for view in ('traffic', 'gate'):
+                        with self.subTest(width=width, height=height, view=view):
+                            rows = panel_rows(r, 'all', 'DEMO', width, True, height=height, view=view)
+                            text = '\n'.join(t for t, _ in rows)
+                            self.assertIn('DATI SINTETICI', text)
+                            self.assertIn('HELP', text)
+                            self.assertIn('v: vista', text)
+                            self.assertIn('q quit', rows[-1][0])
+                            self.assertLessEqual(len(rows), height)
+                            self.assertTrue(all(len(t) <= width and t.isascii() for t, _ in rows))
+            finally:
+                r.close()
+
     def test_tiny_view_shows_the_selected_data(self):
         with tempfile.TemporaryDirectory() as root:
             r = make_reader(Path(root))

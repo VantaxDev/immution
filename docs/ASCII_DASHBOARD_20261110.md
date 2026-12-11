@@ -97,3 +97,8 @@ and 30 columns it also displays both ISO dates, with an exclusive end `)`.
 Smaller viewports retain metric, coverage and quit priority. Collectors,
 counts and estimation semantics are unchanged. Remaining: review the stacked
 PRs before integration; deployment is separately authorized.
+
+### Tiny viewport help (2026-12-10)
+The tiny deck shows a bounded help page when requested, preserving the demo or
+read-only marker and the quit footer. On very small screens only the first
+help lines fit; use a larger terminal for the complete controls and disclosures.
