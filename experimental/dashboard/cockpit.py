@@ -88,7 +88,7 @@ def render(reader, site, status, width, height, help_visible, baseline,
         edge('COPERTURA / ' + ('DATI SINTETICI' if demo else marker))
         line(coverage, 'section')
         line(period)
-        line('N/D = non osservato | ' + site)
+        line('Sito: ' + site + ' | N/D = non osservato')
         if help_visible:
             body = ['HELP / READ ONLY; n/p sito', '1/2/3/4 o t periodo', '? aiuto; r refresh; q quit']
         elif view == 'gate':

@@ -32,6 +32,18 @@ class Cockpit(unittest.TestCase):
             finally:
                 r.close()
 
+    def test_compact_selected_site_is_visible(self):
+        with tempfile.TemporaryDirectory() as root:
+            r = make_reader(Path(root))
+            try:
+                for width in (32, 33, 39):
+                    for view in ('gate', 'traffic'):
+                        with self.subTest(width=width, view=view):
+                            rows = panel_rows(r, 'archivio.invalid', 'DEMO', width, height=14, view=view)
+                            self.assertIn('Sito: archivio.invalid', '\n'.join(t for t, _ in rows))
+            finally:
+                r.close()
+
     def test_short_compact_help(self):
         with tempfile.TemporaryDirectory() as root:
             r = make_reader(Path(root))
