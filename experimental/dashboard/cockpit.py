@@ -63,6 +63,17 @@ def render(reader, site, status, width, height, help_visible, baseline,
     # The fixed site table needs 79 usable columns, including its frame.
     # Below that, use the compact deck rather than clipping HTTP values.
     if width < 79 or height < 24:
+        if help_visible and 13 <= height <= 14:
+            edge('HELP / ' + ('DATI SINTETICI' if demo else marker))
+            line(coverage, 'section')
+            for text in ('HELP / READ ONLY', 'v: vista; n/p: sito', 't: periodo; r: refresh',
+                         '?: chiudi; q: quit', 'N/D: non osservato'):
+                line(text)
+            while len(rows) < height - 2:
+                line()
+            edge()
+            add('q quit ? help', 'section')
+            return rows[:height]
         edge('COCKPIT / ' + ('BLOCCHI' if view == 'gate' else 'TRAFFICO'))
         line('BROWSER %s | HTTP %s' % (browser, requests or 'N/D'), 'metric')
         line('STIMA sessioni, NON persone')
