@@ -84,3 +84,9 @@ Release gates are not independent coding tasks to invent evidence for:
 Load/cardinality measurements, general DDoS protection, PHP-FPM support,
 continuous traffic history and authenticated human/crawler identities are
 outside this finite bug-fix delivery; existing documented limits still apply.
+
+## 2026-12-14 compact help follow-up
+Completed the PR45 backlog gap: at 13–14 rows, help now uses the bounded
+dedicated panel, preserving controls, synthetic/read-only labels and coverage.
+No collector or metric changes. Remaining: review the stacked PRs before any
+separately authorized integration or rollout.
