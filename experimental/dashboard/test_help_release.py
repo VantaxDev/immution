@@ -27,3 +27,28 @@ class HelpRelease(unittest.TestCase):
             finally:
                 r.close()
 
+
+    def test_short_help_replaces_metrics_and_closes_cleanly(self):
+        with tempfile.TemporaryDirectory() as root:
+            r = make_reader(Path(root))
+            self.addCleanup(r.close)
+            for width, height in ((19, 6), (24, 8), (31, 12), (39, 8),
+                                  (32, 10), (39, 11), (79, 12)):
+                for view in ('traffic', 'gate'):
+                    with self.subTest(width=width, height=height, view=view):
+                        def render(opened):
+                            return panel_rows(r, 'all', 'DEMO', width, opened,
+                                              height=height, view=view)
+                        normal = render(False)
+                        rows = render(True)
+                        visible = '\n'.join(line for line, _ in rows)
+                        for label in ('HELP', 'DATI SINTETICI', 'v: vista', 'n/p: sito'):
+                            self.assertIn(label, visible)
+                        if height >= 8:
+                            for label in ('t: periodo', 'r: refresh'):
+                                self.assertIn(label, visible)
+                        self.assertIn('q quit', rows[-1][0])
+                        self.assertLessEqual(len(rows), height)
+                        self.assertTrue(all(len(line) <= width for line, _ in rows))
+                        self.assertNotEqual(normal, rows)
+                        self.assertEqual(normal, render(False))
