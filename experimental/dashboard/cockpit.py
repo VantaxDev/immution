@@ -42,6 +42,11 @@ def render(reader, site, status, width, height, help_visible, baseline,
             add('| ' + fit(text, width-4).ljust(width-4) + ' |', style)
     # Always reserve the last row for quit. Tiny terminals cannot show details.
     if height < 10 or width < 32:
+        if help_visible:
+            for text in (('DATI SINTETICI' if demo else marker), 'HELP', 'v: vista',
+                         'n/p: sito', 't: periodo', 'r: refresh'):
+                add(text)
+            return rows[:height-1] + [(fit('q quit ? chiudi', width), 'section')]
         gate_view = view == 'gate'
         label = 'BLOCCHI' if gate_view else 'TRAFFICO'
         details = ('B %s | M %s' % (gate['blocked'], gate['would_block']), 'M: solo monitor') if gate_view else (
@@ -63,7 +68,7 @@ def render(reader, site, status, width, height, help_visible, baseline,
     # The fixed site table needs 79 usable columns, including its frame.
     # Below that, use the compact deck rather than clipping HTTP values.
     if width < 79 or height < 24:
-        if help_visible and 13 <= height <= 14:
+        if help_visible and height <= 14:
             edge('HELP / ' + ('DATI SINTETICI' if demo else marker))
             line(coverage, 'section')
             for text in ('HELP / READ ONLY', 'v: vista; n/p: sito', 't: periodo; r: refresh',
